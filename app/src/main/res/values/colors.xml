@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#0F4C81</color>
+    <color name="primary_dark">#093257</color>
+    <color name="secondary">#0EA5E9</color>
+    <color name="accent">#F59E0B</color>
+
+    <color name="bg_screen">#F4F7FB</color>
+    <color name="bg_card">#FFFFFF</color>
+    <color name="bg_banner">#E0F2FE</color>
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#64748B</color>
+    <color name="divider">#E2E8F0</color>
+
+    <color name="status_available">#16A34A</color>
+    <color name="status_available_bg">#DCFCE7</color>
+    <color name="status_rented">#DC2626</color>
+    <color name="status_rented_bg">#FEE2E2</color>
+    <color name="status_overdue">#B91C1C</color>
+    <color name="status_pending">#B45309</color>
+    <color name="status_pending_bg">#FEF3C7</color>
+    <color name="status_completed">#475569</color>
+    <color name="status_completed_bg">#E2E8F0</color>
+    <color name="white">#FFFFFF</color>
+</resources>

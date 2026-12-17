@@ -1,0 +1,126 @@
+package com.utem.drivego.data.repository
+
+import androidx.lifecycle.LiveData
+import com.utem.drivego.data.local.AppDatabase
+import com.utem.drivego.data.local.entity.BookingEntity
+import com.utem.drivego.data.local.entity.BookingWithUser
+import com.utem.drivego.data.local.entity.CarEntity
+import com.utem.drivego.data.local.entity.UserEntity
+import com.utem.drivego.data.remote.CurrentWeather
+import com.utem.drivego.data.remote.ExchangeRateResponse
+import com.utem.drivego.data.remote.RetrofitClient
+
+class CarRentalRepository(private val database: AppDatabase) {
+
+    private val userDao = database.userDao()
+    private val carDao = database.carDao()
+    private val bookingDao = database.bookingDao()
+
+    // --- User Operations ---
+    suspend fun login(email: String, password: String): UserEntity? =
+        userDao.login(email.trim(), password)
+
+    suspend fun registerUser(user: UserEntity): Result<Long> {
+        val existing = userDao.getUserByEmail(user.email.trim())
+        if (existing != null) {
+            return Result.failure(IllegalArgumentException("Email is already registered."))
+        }
+        val id = userDao.insertUser(user.copy(email = user.email.trim()))
+        return Result.success(id)
+    }
+
+    fun getUserByIdLive(userId: Long): LiveData<UserEntity?> = userDao.getUserByIdLive(userId)
+
+    suspend fun getUserById(userId: Long): UserEntity? = userDao.getUserById(userId)
+
+    suspend fun updateUser(user: UserEntity) = userDao.updateUser(user)
+
+    // --- Car Operations ---
+    fun getAllCarsLive(): LiveData<List<CarEntity>> = carDao.getAllCarsLive()
+
+    fun getCarsByCategoryLive(category: String): LiveData<List<CarEntity>> =
+        carDao.getCarsByCategoryLive(category)
+
+    fun searchCarsLive(query: String): LiveData<List<CarEntity>> =
+        carDao.searchCarsLive(query)
+
+    fun searchCarsByCategoryLive(category: String, query: String): LiveData<List<CarEntity>> =
+        carDao.searchCarsByCategoryLive(category, query)
+
+    fun getCarByIdLive(carId: Long): LiveData<CarEntity?> = carDao.getCarByIdLive(carId)
+
+    suspend fun getCarById(carId: Long): CarEntity? = carDao.getCarById(carId)
+
+    suspend fun insertCar(car: CarEntity): Long = carDao.insertCar(car)
+
+    suspend fun updateCar(car: CarEntity) = carDao.updateCar(car)
+
+    suspend fun deleteCar(car: CarEntity) = carDao.deleteCar(car)
+
+    suspend fun updateCarAvailability(carId: Long, isAvailable: Boolean) =
+        carDao.updateCarAvailability(carId, isAvailable)
+
+    // --- Booking Operations ---
+    fun getBookingsByUserLive(userId: Long): LiveData<List<BookingEntity>> =
+        bookingDao.getBookingsByUserLive(userId)
+
+    fun getAllBookingsLive(): LiveData<List<BookingEntity>> =
+        bookingDao.getAllBookingsLive()
+
+    fun getBookingsWithUserByUserLive(userId: Long): LiveData<List<BookingWithUser>> =
+        bookingDao.getBookingsWithUserByUserLive(userId)
+
+    fun getAllBookingsWithUserLive(): LiveData<List<BookingWithUser>> =
+        bookingDao.getAllBookingsWithUserLive()
+
+    fun getBookingByIdLive(bookingId: Long): LiveData<BookingEntity?> =
+        bookingDao.getBookingByIdLive(bookingId)
+
+    suspend fun createBooking(booking: BookingEntity): Long {
+        val bookingId = bookingDao.insertBooking(booking)
+        carDao.updateCarAvailability(booking.carId, false)
+        return bookingId
+    }
+
+    suspend fun requestReturn(booking: BookingEntity) {
+        bookingDao.updateBookingStatus(booking.bookingId, BookingEntity.STATUS_PENDING_RETURN)
+    }
+
+    suspend fun rejectReturn(booking: BookingEntity) {
+        bookingDao.updateBookingStatus(booking.bookingId, BookingEntity.STATUS_ACTIVE)
+    }
+
+    suspend fun completeBooking(booking: BookingEntity) {
+        bookingDao.updateBookingStatus(booking.bookingId, BookingEntity.STATUS_COMPLETED)
+        carDao.updateCarAvailability(booking.carId, true)
+    }
+
+    suspend fun cancelBooking(booking: BookingEntity) {
+        bookingDao.updateBookingStatus(booking.bookingId, BookingEntity.STATUS_CANCELLED)
+        carDao.updateCarAvailability(booking.carId, true)
+    }
+
+    fun getUsedPromoCodesLive(userId: Long): LiveData<List<String>> =
+        bookingDao.getUsedPromoCodesByUserLive(userId)
+
+    suspend fun hasUserUsedPromo(userId: Long, promoCode: String): Boolean =
+        bookingDao.countUserPromoUsage(userId, promoCode.trim()) > 0
+
+    // --- Remote API Operations ---
+    suspend fun fetchLiveExchangeRates(): Result<ExchangeRateResponse> {
+        return try {
+            Result.success(RetrofitClient.currencyApi.getLatestRates())
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchMelakaWeather(): Result<CurrentWeather?> {
+        return try {
+            val response = RetrofitClient.weatherApi.getMelakaWeather()
+            Result.success(response.currentWeather)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DriveGo</string>
+    <string name="tagline">Smart Car Rental • UTeM Melaka</string>
+    <string name="nav_home">Fleet</string>
+    <string name="nav_bookings">Bookings</string>
+    <string name="nav_profile">Profile</string>
+</resources>
