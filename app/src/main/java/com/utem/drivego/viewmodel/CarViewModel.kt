@@ -68,6 +68,13 @@ class CarViewModel(application: Application) : AndroidViewModel(application) {
     private val _rateRefreshMessage = MutableLiveData<String?>()
     val rateRefreshMessage: LiveData<String?> = _rateRefreshMessage
 
+    private val _deleteCarMessage = MutableLiveData<String?>()
+    val deleteCarMessage: LiveData<String?> = _deleteCarMessage
+
+    fun clearDeleteCarMessage() {
+        _deleteCarMessage.value = null
+    }
+
     fun clearRateRefreshMessage() {
         _rateRefreshMessage.value = null
     }
@@ -96,7 +103,13 @@ class CarViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteCar(car: CarEntity) {
         viewModelScope.launch {
-            repository.deleteCar(car)
+            val deleted = repository.deleteCar(car)
+            _deleteCarMessage.value = if (deleted) {
+                "Vehicle deleted."
+            } else {
+                "${car.brand} ${car.model} has booking records, so it can't be deleted. " +
+                        "To retire it, edit the car and untick \"Available for rent\"."
+            }
         }
     }
 

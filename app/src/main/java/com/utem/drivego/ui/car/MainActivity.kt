@@ -186,6 +186,9 @@ class MainActivity : AppCompatActivity() {
             carAdapter.notifyDataSetChanged()
             updateAdminRevenueUi()
         }
+        carViewModel.weatherSummary.observe(this) { summary ->
+            binding.tvWeather.text = summary
+        }
         carViewModel.refreshLiveApis()
 
         // Search input

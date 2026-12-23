@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
+import androidx.activity.addCallback
 import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -72,7 +73,7 @@ class BookingHistoryActivity : AppCompatActivity() {
                     .setTitle("Request Vehicle Return")
                     .setMessage(
                         "Submit return request for ${booking.carTitle} (${booking.plateNo})?\n\n" +
-                            "An Admin will verify the vehicle condition and confirm your return."
+                                "An Admin will verify the vehicle condition and confirm your return."
                     )
                     .setPositiveButton("Submit Return") { _, _ ->
                         bookingViewModel.requestReturnCar(booking)
@@ -85,7 +86,7 @@ class BookingHistoryActivity : AppCompatActivity() {
                     .setTitle("Admin: Confirm Return")
                     .setMessage(
                         "Confirm ${booking.carTitle} (${booking.plateNo}) has been returned in good condition?\n\n" +
-                            "This will mark booking #${booking.bookingId} as COMPLETED and set the car back to Available."
+                                "This will mark booking #${booking.bookingId} as COMPLETED and set the car back to Available."
                     )
                     .setPositiveButton("Confirm Return") { _, _ ->
                         bookingViewModel.confirmReturnCar(booking)
@@ -183,8 +184,8 @@ class BookingHistoryActivity : AppCompatActivity() {
 
     private fun isCurrentlyRenting(status: String): Boolean =
         status == BookingEntity.STATUS_ACTIVE ||
-            status == BookingEntity.STATUS_PENDING_RETURN ||
-            status == BookingEntity.STATUS_OVERDUE
+                status == BookingEntity.STATUS_PENDING_RETURN ||
+                status == BookingEntity.STATUS_OVERDUE
 
     private fun updateTabCountsAndAdminSummary() {
         val total = allLoadedBookings.size
@@ -344,6 +345,14 @@ class BookingHistoryActivity : AppCompatActivity() {
     }
 
     private fun setupBottomNav() {
+        onBackPressedDispatcher.addCallback(this) {
+            val intent = Intent(this@BookingHistoryActivity, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            startActivity(intent)
+            finish()
+        }
+
         binding.bottomNav.selectedItemId = R.id.nav_bookings
         binding.bottomNav.setOnItemSelectedListener { item ->
             when (item.itemId) {

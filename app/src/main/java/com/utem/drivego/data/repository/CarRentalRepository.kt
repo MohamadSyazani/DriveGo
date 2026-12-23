@@ -1,6 +1,7 @@
 package com.utem.drivego.data.repository
 
 import androidx.lifecycle.LiveData
+import androidx.room.withTransaction
 import com.utem.drivego.data.local.AppDatabase
 import com.utem.drivego.data.local.entity.BookingEntity
 import com.utem.drivego.data.local.entity.BookingRatingPair
@@ -59,7 +60,14 @@ class CarRentalRepository(private val database: AppDatabase) {
 
     suspend fun updateCar(car: CarEntity) = carDao.updateCar(car)
 
-    suspend fun deleteCar(car: CarEntity) = carDao.deleteCar(car)
+    suspend fun deleteCar(car: CarEntity): Boolean = database.withTransaction {
+        if (bookingDao.countBookingsForCar(car.carId) > 0) {
+            false
+        } else {
+            carDao.deleteCar(car)
+            true
+        }
+    }
 
     suspend fun updateCarAvailability(carId: Long, isAvailable: Boolean) =
         carDao.updateCarAvailability(carId, isAvailable)
@@ -80,10 +88,17 @@ class CarRentalRepository(private val database: AppDatabase) {
     fun getBookingByIdLive(bookingId: Long): LiveData<BookingEntity?> =
         bookingDao.getBookingByIdLive(bookingId)
 
-    suspend fun createBooking(booking: BookingEntity): Long {
-        val bookingId = bookingDao.insertBooking(booking)
-        carDao.updateCarAvailability(booking.carId, false)
-        return bookingId
+    suspend fun createBooking(booking: BookingEntity): Long? = database.withTransaction {
+        val car = carDao.getCarById(booking.carId)
+        val isFree = car != null && car.isAvailable &&
+                bookingDao.countOpenBookingsForCar(booking.carId) == 0
+        if (isFree) {
+            val bookingId = bookingDao.insertBooking(booking)
+            carDao.updateCarAvailability(booking.carId, false)
+            bookingId
+        } else {
+            null
+        }
     }
 
     suspend fun requestReturn(booking: BookingEntity) {

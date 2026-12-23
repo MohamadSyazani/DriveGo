@@ -83,6 +83,12 @@ class AdminManageCarActivity : AppCompatActivity() {
             carAdapter.updateRatings(summaries)
         }
 
+        carViewModel.deleteCarMessage.observe(this) { msg ->
+            msg ?: return@observe
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            carViewModel.clearDeleteCarMessage()
+        }
+
         binding.fabAddCar.setOnClickListener {
             showCarDialog(null)
         }
@@ -207,7 +213,6 @@ class AdminManageCarActivity : AppCompatActivity() {
             .setMessage("Remove ${car.brand} ${car.model} (${car.plateNo}) from fleet?")
             .setPositiveButton("Delete") { _, _ ->
                 carViewModel.deleteCar(car)
-                Toast.makeText(this, "Vehicle deleted.", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
             .show()

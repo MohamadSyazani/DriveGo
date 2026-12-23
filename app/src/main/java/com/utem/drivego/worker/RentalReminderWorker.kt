@@ -21,6 +21,7 @@ import androidx.work.workDataOf
 import com.utem.drivego.R
 import com.utem.drivego.data.local.AppDatabase
 import com.utem.drivego.data.local.entity.BookingEntity
+import com.utem.drivego.data.prefs.SessionManager
 import com.utem.drivego.ui.booking.BookingHistoryActivity
 import java.util.concurrent.TimeUnit
 
@@ -41,42 +42,70 @@ class RentalReminderWorker(
         val bookingDao = database.bookingDao()
         val isManualCheck = inputData.getBoolean(KEY_MANUAL_CHECK, false)
 
+        val session = SessionManager(applicationContext)
+        val viewerId = if (session.isLoggedIn()) session.getUserId() else -1L
+        val isAdmin = session.isLoggedIn() && session.isAdmin()
+
         val now = System.currentTimeMillis()
         val twentyFourHoursMillis = TimeUnit.HOURS.toMillis(24)
 
-        val activeBookings = bookingDao.getActiveBookingsSync()
-        var overdueCount = 0
-        var dueSoonCount = 0
+        val monitoredBookings = bookingDao.getMonitoredBookingsSync()
+        val alreadySent = session.getSentReminders()
+        val sentReminders = mutableSetOf<String>()
+        var visibleCount = 0
+        var urgentCount = 0
 
-        for (booking in activeBookings) {
-            when {
-                booking.returnDateMillis < now -> {
-                    bookingDao.updateBookingStatus(booking.bookingId, BookingEntity.STATUS_OVERDUE)
-                    overdueCount++
-                    sendNotification(
-                        notificationId = 2000 + booking.bookingId.toInt(),
-                        title = "Rental Overdue: ${booking.carTitle}",
-                        message = "Plate ${booking.plateNo} is past its return date. Please return the vehicle immediately."
-                    )
-                }
+        for (booking in monitoredBookings) {
+            val isOverdue = booking.returnDateMillis < now
+            val isDueSoon = !isOverdue && booking.returnDateMillis - now <= twentyFourHoursMillis
 
-                booking.returnDateMillis - now <= twentyFourHoursMillis -> {
-                    dueSoonCount++
-                    sendNotification(
-                        notificationId = 3000 + booking.bookingId.toInt(),
-                        title = "Return Reminder: ${booking.carTitle}",
-                        message = "Your rental (${booking.plateNo}) is due back within 24 hours at ${booking.pickupLocation}."
-                    )
-                }
+            if (isOverdue && booking.status == BookingEntity.STATUS_ACTIVE) {
+                bookingDao.updateBookingStatus(booking.bookingId, BookingEntity.STATUS_OVERDUE)
             }
+
+            val bookingKey = "|${booking.bookingId}|${booking.returnDateMillis}"
+            sentReminders += alreadySent.filter { it.endsWith(bookingKey) }
+
+            if (!isAdmin && booking.userId != viewerId) continue
+            visibleCount++
+            if (!isOverdue && !isDueSoon) continue
+            urgentCount++
+
+            val type = if (isOverdue) "OVERDUE" else "DUE_SOON"
+            val reminderKey = "$viewerId|$type$bookingKey"
+            if (!isManualCheck && reminderKey in sentReminders) continue
+
+            val wasSent = if (isOverdue) {
+                sendNotification(
+                    notificationId = 2000 + booking.bookingId.toInt(),
+                    title = "Rental Overdue: ${booking.carTitle}",
+                    message = if (isAdmin) {
+                        "Booking #${booking.bookingId} (${booking.plateNo}) is past its return date. Please follow up with the customer."
+                    } else {
+                        "Plate ${booking.plateNo} is past its return date. Please return the vehicle immediately."
+                    }
+                )
+            } else {
+                sendNotification(
+                    notificationId = 3000 + booking.bookingId.toInt(),
+                    title = "Return Reminder: ${booking.carTitle}",
+                    message = if (isAdmin) {
+                        "Booking #${booking.bookingId} (${booking.plateNo}) is due back within 24 hours at ${booking.pickupLocation}."
+                    } else {
+                        "Your rental (${booking.plateNo}) is due back within 24 hours at ${booking.pickupLocation}."
+                    }
+                )
+            }
+            if (wasSent) sentReminders += reminderKey
         }
+        session.saveSentReminders(sentReminders)
 
         // If user triggered a manual check and no urgent alerts fired, show a confirmation summary
-        if (isManualCheck && overdueCount == 0 && dueSoonCount == 0) {
-            val summary = if (activeBookings.isEmpty()) {
+        if (isManualCheck && urgentCount == 0) {
+            val summary = if (visibleCount == 0) {
                 "Background check complete: No active car rentals right now."
             } else {
-                "Background check complete: ${activeBookings.size} active rental(s) are on schedule."
+                "Background check complete: $visibleCount active rental(s) are on schedule."
             }
             sendNotification(
                 notificationId = 1001,
@@ -88,7 +117,7 @@ class RentalReminderWorker(
         return Result.success()
     }
 
-    private fun sendNotification(notificationId: Int, title: String, message: String) {
+    private fun sendNotification(notificationId: Int, title: String, message: String): Boolean {
         createNotificationChannel()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -97,7 +126,7 @@ class RentalReminderWorker(
                     Manifest.permission.POST_NOTIFICATIONS
                 ) != PackageManager.PERMISSION_GRANTED
             ) {
-                return
+                return false
             }
         }
 
@@ -122,6 +151,7 @@ class RentalReminderWorker(
             .build()
 
         NotificationManagerCompat.from(applicationContext).notify(notificationId, notification)
+        return true
     }
 
     private fun createNotificationChannel() {

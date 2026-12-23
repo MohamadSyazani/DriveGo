@@ -25,6 +25,11 @@ class BookingViewModel(application: Application) : AndroidViewModel(application)
     private val _bookingCreatedId = MutableLiveData<Long?>()
     val bookingCreatedId: LiveData<Long?> = _bookingCreatedId
 
+    private val _bookingFailed = MutableLiveData<Boolean>(false)
+    val bookingFailed: LiveData<Boolean> = _bookingFailed
+
+    private var isSubmittingBooking = false
+
     private val _actionMessage = MutableLiveData<String?>()
     val actionMessage: LiveData<String?> = _actionMessage
 
@@ -78,9 +83,15 @@ class BookingViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun confirmBooking(booking: BookingEntity) {
+        if (isSubmittingBooking) return
+        isSubmittingBooking = true
         viewModelScope.launch {
             val id = repository.createBooking(booking)
-            _bookingCreatedId.value = id
+            if (id != null) {
+                _bookingCreatedId.value = id
+            } else {
+                _bookingFailed.value = true
+            }
         }
     }
 

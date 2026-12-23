@@ -54,10 +54,10 @@ class InspectionActivity : AppCompatActivity() {
 
         binding.btnConfirmBooking.setOnClickListener {
             val allChecked = binding.cbExterior.isChecked &&
-                binding.cbTires.isChecked &&
-                binding.cbFuel.isChecked &&
-                binding.cbLights.isChecked &&
-                binding.cbInterior.isChecked
+                    binding.cbTires.isChecked &&
+                    binding.cbFuel.isChecked &&
+                    binding.cbLights.isChecked &&
+                    binding.cbInterior.isChecked
 
             if (!allChecked) {
                 Toast.makeText(
@@ -87,7 +87,19 @@ class InspectionActivity : AppCompatActivity() {
                 inspectionNotes = notes
             )
 
+            binding.btnConfirmBooking.isEnabled = false
             bookingViewModel.confirmBooking(booking)
+        }
+
+        bookingViewModel.bookingFailed.observe(this) { failed ->
+            if (!failed) return@observe
+            binding.btnConfirmBooking.isEnabled = false
+            binding.btnConfirmBooking.text = "Car No Longer Available"
+            Toast.makeText(
+                this,
+                "Sorry, $carTitle is no longer available. Please choose another car.",
+                Toast.LENGTH_LONG
+            ).show()
         }
 
         bookingViewModel.bookingCreatedId.observe(this) { bookingId ->
@@ -100,7 +112,7 @@ class InspectionActivity : AppCompatActivity() {
             bookingViewModel.clearBookingCreated()
 
             val intent = Intent(this, BookingHistoryActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
             startActivity(intent)
             finish()

@@ -27,6 +27,7 @@ class SessionManager(context: Context) {
         private const val KEY_USD_RATE = "cached_usd_rate"
         private const val KEY_SGD_RATE = "cached_sgd_rate"
         private const val KEY_RATE_DATE = "cached_rate_date"
+        private const val KEY_SENT_REMINDERS = "sent_reminders"
         private const val KEY_CLAIMED_PROMO = "claimed_promo_code"
 
         const val ROLE_USER = "USER"
@@ -132,6 +133,13 @@ class SessionManager(context: Context) {
 
     fun formatMyrReference(amountMyr: Double): String {
         return String.format("RM %.2f", amountMyr)
+    }
+
+    fun getSentReminders(): Set<String> =
+        prefs.getStringSet(KEY_SENT_REMINDERS, emptySet())?.toSet() ?: emptySet()
+
+    fun saveSentReminders(keys: Set<String>) {
+        prefs.edit().putStringSet(KEY_SENT_REMINDERS, keys).apply()
     }
 
     fun setClaimedPromoCode(code: String) {
