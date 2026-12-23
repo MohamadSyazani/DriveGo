@@ -3,8 +3,11 @@ package com.utem.drivego.data.repository
 import androidx.lifecycle.LiveData
 import com.utem.drivego.data.local.AppDatabase
 import com.utem.drivego.data.local.entity.BookingEntity
+import com.utem.drivego.data.local.entity.BookingRatingPair
 import com.utem.drivego.data.local.entity.BookingWithUser
 import com.utem.drivego.data.local.entity.CarEntity
+import com.utem.drivego.data.local.entity.CarRatingSummary
+import com.utem.drivego.data.local.entity.ReviewEntity
 import com.utem.drivego.data.local.entity.UserEntity
 import com.utem.drivego.data.remote.CurrentWeather
 import com.utem.drivego.data.remote.ExchangeRateResponse
@@ -15,6 +18,7 @@ class CarRentalRepository(private val database: AppDatabase) {
     private val userDao = database.userDao()
     private val carDao = database.carDao()
     private val bookingDao = database.bookingDao()
+    private val reviewDao = database.reviewDao()
 
     // --- User Operations ---
     suspend fun login(email: String, password: String): UserEntity? =
@@ -105,6 +109,29 @@ class CarRentalRepository(private val database: AppDatabase) {
 
     suspend fun hasUserUsedPromo(userId: Long, promoCode: String): Boolean =
         bookingDao.countUserPromoUsage(userId, promoCode.trim()) > 0
+
+    // --- Review Operations ---
+    fun getAllCarRatingSummariesLive(): LiveData<List<CarRatingSummary>> =
+        reviewDao.getAllCarRatingSummariesLive()
+
+    fun getCarRatingSummaryLive(carId: Long): LiveData<CarRatingSummary?> =
+        reviewDao.getCarRatingSummaryLive(carId)
+
+    fun getReviewsByCarLive(carId: Long): LiveData<List<ReviewEntity>> =
+        reviewDao.getReviewsByCarLive(carId)
+
+    fun getUserBookingRatingsLive(userId: Long): LiveData<List<BookingRatingPair>> =
+        reviewDao.getUserBookingRatingsLive(userId)
+
+    fun getAllBookingRatingsLive(): LiveData<List<BookingRatingPair>> =
+        reviewDao.getAllBookingRatingsLive()
+
+    suspend fun submitReview(review: ReviewEntity): Result<Long> {
+        if (reviewDao.countReviewsForBooking(review.bookingId) > 0) {
+            return Result.failure(IllegalStateException("You have already rated this booking."))
+        }
+        return Result.success(reviewDao.insertReview(review))
+    }
 
     // --- Remote API Operations ---
     suspend fun fetchLiveExchangeRates(): Result<ExchangeRateResponse> {

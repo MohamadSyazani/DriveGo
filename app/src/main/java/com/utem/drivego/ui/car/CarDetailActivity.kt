@@ -2,10 +2,12 @@ package com.utem.drivego.ui.car
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.LinearLayoutManager
 import com.utem.drivego.R
 import com.utem.drivego.data.local.entity.CarEntity
 import com.utem.drivego.data.prefs.SessionManager
@@ -18,12 +20,14 @@ import com.utem.drivego.viewmodel.CarViewModel
 
 /**
  * Module 2 (Member 2): CarDetailActivity
- * Open to Guests for browsing vehicle details; prompts Login/Register when tapping Book.
+ * Displays full vehicle specifications, average star rating, verified customer reviews,
+ * and booking entry (with Guest Mode login gate).
  */
 class CarDetailActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityCarDetailBinding
     private lateinit var sessionManager: SessionManager
+    private lateinit var reviewAdapter: ReviewAdapter
     private val carViewModel: CarViewModel by viewModels()
     private var currentCar: CarEntity? = null
 
@@ -43,16 +47,21 @@ class CarDetailActivity : AppCompatActivity() {
             return
         }
 
+        reviewAdapter = ReviewAdapter()
+        binding.rvReviews.layoutManager = LinearLayoutManager(this)
+        binding.rvReviews.adapter = reviewAdapter
+
         carViewModel.getCarByIdLive(carId).observe(this) { car ->
             if (car == null) return@observe
             currentCar = car
 
+            CarImageHelper.bindCarImage(binding.ivCarHero, car)
             binding.tvCarName.text = "${car.brand} ${car.model}"
             binding.tvPlateAndCategory.text = "${car.plateNo} • ${car.category}"
             binding.tvSpecsSummary.text =
                 "Transmission: ${car.transmission}\nSeating Capacity: ${car.seats} Passengers\nFuel Type: ${car.fuelType}"
             binding.tvDescription.text = car.description
-            binding.tvDailyRate.text = "${sessionManager.formatPrice(car.pricePerDay)} / day"
+            updateDailyRateDisplay(car.pricePerDay)
 
             if (car.isAvailable) {
                 binding.tvConvertedHint.text = "Status: Available for instant booking"
@@ -68,6 +77,24 @@ class CarDetailActivity : AppCompatActivity() {
             }
         }
 
+        setupQuickCurrencyToggle()
+
+        // Observe live average rating & customer reviews (Feature #5)
+        carViewModel.getCarRatingSummaryLive(carId).observe(this) { summary ->
+            if (summary != null && summary.reviewCount > 0) {
+                val label = if (summary.reviewCount == 1) "review" else "reviews"
+                binding.tvDetailRatingSummary.text =
+                    String.format("★ %.1f • %d %s", summary.avgRating, summary.reviewCount, label)
+            } else {
+                binding.tvDetailRatingSummary.text = "★ No reviews yet"
+            }
+        }
+
+        carViewModel.getReviewsByCarLive(carId).observe(this) { reviews ->
+            reviewAdapter.submitList(reviews)
+            binding.tvNoReviews.visibility = if (reviews.isEmpty()) View.VISIBLE else View.GONE
+        }
+
         binding.btnProceedBooking.setOnClickListener {
             val car = currentCar ?: return@setOnClickListener
             if (!car.isAvailable) {
@@ -75,7 +102,6 @@ class CarDetailActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            // Guest Mode gate: require Sign In / Register before proceeding to Booking
             if (!sessionManager.isLoggedIn()) {
                 Toast.makeText(
                     this,
@@ -102,11 +128,56 @@ class CarDetailActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        syncCurrencyChips()
         currentCar?.let { car ->
+            updateDailyRateDisplay(car.pricePerDay)
             if (car.isAvailable) {
                 binding.btnProceedBooking.text =
                     if (sessionManager.isLoggedIn()) "Book This Car" else "Sign In to Book This Car"
             }
+        }
+    }
+
+    private fun setupQuickCurrencyToggle() {
+        if (sessionManager.isAdmin()) {
+            binding.chipGroupDetailCurrency.visibility = View.GONE
+            return
+        }
+        binding.chipGroupDetailCurrency.visibility = View.VISIBLE
+        syncCurrencyChips()
+
+        binding.chipGroupDetailCurrency.setOnCheckedStateChangeListener { _, checkedIds ->
+            val selected = when (checkedIds.firstOrNull()) {
+                R.id.chipDetailUsd -> "USD"
+                R.id.chipDetailSgd -> "SGD"
+                else -> "MYR"
+            }
+            if (selected != sessionManager.getPreferredCurrency()) {
+                sessionManager.setPreferredCurrency(selected)
+                currentCar?.let { updateDailyRateDisplay(it.pricePerDay) }
+            }
+        }
+    }
+
+    private fun syncCurrencyChips() {
+        if (sessionManager.isAdmin()) {
+            binding.chipGroupDetailCurrency.visibility = View.GONE
+            return
+        }
+        when (sessionManager.getEffectiveCurrency()) {
+            "USD" -> binding.chipDetailUsd.isChecked = true
+            "SGD" -> binding.chipDetailSgd.isChecked = true
+            else -> binding.chipDetailMyr.isChecked = true
+        }
+    }
+
+    private fun updateDailyRateDisplay(pricePerDayMyr: Double) {
+        binding.tvDailyRate.text = "${sessionManager.formatPrice(pricePerDayMyr)} / day"
+        if (sessionManager.getEffectiveCurrency() != "MYR") {
+            binding.tvDetailMyrRef.visibility = View.VISIBLE
+            binding.tvDetailMyrRef.text = "≈ ${sessionManager.formatMyrReference(pricePerDayMyr)}"
+        } else {
+            binding.tvDetailMyrRef.visibility = View.GONE
         }
     }
 

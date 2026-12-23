@@ -15,6 +15,7 @@ import com.utem.drivego.data.local.entity.BookingWithUser
 import com.utem.drivego.data.prefs.SessionManager
 import com.utem.drivego.databinding.ActivityBookingHistoryBinding
 import com.utem.drivego.databinding.DialogBookingDetailBinding
+import com.utem.drivego.databinding.DialogRateCarBinding
 import com.utem.drivego.ui.applyStatusBarTopPadding
 import com.utem.drivego.ui.auth.ProfileActivity
 import com.utem.drivego.ui.car.MainActivity
@@ -26,11 +27,10 @@ import java.util.Locale
 
 /**
  * Module 4 (Member 4): BookingHistoryActivity
- * Organized into 3 tabs for both Customer & Admin:
- * 1. All
- * 2. Currently Renting (ACTIVE, PENDING_RETURN, OVERDUE)
- * 3. History (COMPLETED, CANCELLED) — sortable by Date (Newest / Oldest)
- * Tapping any card opens a rich Rental & Renter Detail Pop-up Dialog.
+ * - 3 Tabs: All / Renting / History + Date Sort (Newest / Oldest)
+ * - Admin Summary Strip (Revenue, Active, Pending Return)
+ * - Verified Customer Rating Dialog for COMPLETED bookings
+ * - Rich Rental & Renter Detail Popup on card tap
  */
 class BookingHistoryActivity : AppCompatActivity() {
 
@@ -56,11 +56,13 @@ class BookingHistoryActivity : AppCompatActivity() {
         binding.headerBookings.applyStatusBarTopPadding()
         sessionManager = SessionManager(this)
 
-        binding.tvBookingsTitle.text = if (sessionManager.isAdmin()) {
+        val isAdmin = sessionManager.isAdmin()
+        binding.tvBookingsTitle.text = if (isAdmin) {
             "All Customer Bookings (Admin)"
         } else {
             "My Bookings"
         }
+        binding.tvAdminSummaryStrip.visibility = if (isAdmin) View.VISIBLE else View.GONE
 
         bookingAdapter = BookingAdapter(
             sessionManager = sessionManager,
@@ -112,13 +114,16 @@ class BookingHistoryActivity : AppCompatActivity() {
                     }
                     .setNegativeButton("No", null)
                     .show()
+            },
+            onRateCarClick = { booking ->
+                showRateCarDialog(booking)
             }
         )
 
         binding.rvBookings.layoutManager = LinearLayoutManager(this)
         binding.rvBookings.adapter = bookingAdapter
 
-        // Filter Tabs: All / Currently Renting / History
+        // Filter Tabs: All / Renting / History
         binding.chipGroupBookingFilter.setOnCheckedStateChangeListener { _, checkedIds ->
             activeTab = when (checkedIds.firstOrNull()) {
                 R.id.chipFilterActive -> FilterTab.RENTING
@@ -126,6 +131,12 @@ class BookingHistoryActivity : AppCompatActivity() {
                 else -> FilterTab.ALL
             }
             applyFilterAndSort()
+        }
+
+        // Optional deep-link from Admin Dashboard "Pending Returns" card
+        if (intent.getStringExtra(EXTRA_INITIAL_TAB) == TAB_RENTING) {
+            binding.chipFilterActive.isChecked = true
+            activeTab = FilterTab.RENTING
         }
 
         // Sort by Date toggle (Newest First / Oldest First)
@@ -137,11 +148,19 @@ class BookingHistoryActivity : AppCompatActivity() {
 
         bookingViewModel.getBookingsWithUser(
             userId = sessionManager.getUserId(),
-            isAdmin = sessionManager.isAdmin()
+            isAdmin = isAdmin
         ).observe(this) { bookings ->
             allLoadedBookings = bookings
-            updateTabCounts()
+            updateTabCountsAndAdminSummary()
             applyFilterAndSort()
+        }
+
+        // Observe rated bookings so completed items toggle between "Rate Vehicle ★" and "Rated: ★ x.x"
+        bookingViewModel.getRatedBookingsLive(
+            userId = sessionManager.getUserId(),
+            isAdmin = isAdmin
+        ).observe(this) { ratedPairs ->
+            bookingAdapter.updateRatedBookings(ratedPairs)
         }
 
         bookingViewModel.actionMessage.observe(this) { msg ->
@@ -167,7 +186,7 @@ class BookingHistoryActivity : AppCompatActivity() {
             status == BookingEntity.STATUS_PENDING_RETURN ||
             status == BookingEntity.STATUS_OVERDUE
 
-    private fun updateTabCounts() {
+    private fun updateTabCountsAndAdminSummary() {
         val total = allLoadedBookings.size
         val renting = allLoadedBookings.count { isCurrentlyRenting(it.booking.status) }
         val history = allLoadedBookings.count { !isCurrentlyRenting(it.booking.status) }
@@ -175,6 +194,16 @@ class BookingHistoryActivity : AppCompatActivity() {
         binding.chipFilterAll.text = "All ($total)"
         binding.chipFilterActive.text = "Renting ($renting)"
         binding.chipFilterHistory.text = "History ($history)"
+
+        if (sessionManager.isAdmin()) {
+            val totalRevenueMyr = allLoadedBookings
+                .filter { it.booking.status != BookingEntity.STATUS_CANCELLED }
+                .sumOf { it.booking.totalPriceMyr }
+            val pendingReturns =
+                allLoadedBookings.count { it.booking.status == BookingEntity.STATUS_PENDING_RETURN }
+            binding.tvAdminSummaryStrip.text =
+                "Revenue: ${sessionManager.formatPrice(totalRevenueMyr)} • Renting: $renting • Pending Return: $pendingReturns"
+        }
     }
 
     private fun applyFilterAndSort() {
@@ -213,6 +242,41 @@ class BookingHistoryActivity : AppCompatActivity() {
         } else {
             binding.tvEmptyBookings.visibility = View.GONE
         }
+    }
+
+    private fun showRateCarDialog(booking: BookingEntity) {
+        val dialogBinding = DialogRateCarBinding.inflate(layoutInflater)
+        dialogBinding.tvRateCarTitle.text = "Rate ${booking.carTitle} (${booking.plateNo})"
+
+        val ratingLabels = mapOf(
+            1 to "1 / 5 Stars — Poor",
+            2 to "2 / 5 Stars — Fair",
+            3 to "3 / 5 Stars — Good",
+            4 to "4 / 5 Stars — Very Good",
+            5 to "5 / 5 Stars — Excellent"
+        )
+
+        dialogBinding.ratingBar.setOnRatingBarChangeListener { _, rating, _ ->
+            val stars = rating.toInt().coerceIn(1, 5)
+            dialogBinding.tvRatingLabel.text = ratingLabels[stars] ?: "$stars / 5 Stars"
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Rate Your Rental")
+            .setView(dialogBinding.root)
+            .setPositiveButton("Submit Review") { _, _ ->
+                val rating = dialogBinding.ratingBar.rating.coerceAtLeast(1f)
+                val comment = dialogBinding.etReviewComment.text?.toString() ?: ""
+                bookingViewModel.submitReview(
+                    booking = booking,
+                    userId = sessionManager.getUserId(),
+                    reviewerName = sessionManager.getUserName(),
+                    rating = rating,
+                    comment = comment
+                )
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showBookingDetailDialog(item: BookingWithUser) {
@@ -297,5 +361,10 @@ class BookingHistoryActivity : AppCompatActivity() {
                 else -> false
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_INITIAL_TAB = "extra_initial_tab"
+        const val TAB_RENTING = "RENTING"
     }
 }

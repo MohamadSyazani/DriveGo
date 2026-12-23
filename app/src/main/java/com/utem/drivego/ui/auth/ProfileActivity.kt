@@ -13,20 +13,21 @@ import com.utem.drivego.data.prefs.SessionManager
 import com.utem.drivego.databinding.ActivityProfileBinding
 import com.utem.drivego.ui.applyStatusBarTopPadding
 import com.utem.drivego.ui.booking.BookingHistoryActivity
-import com.utem.drivego.ui.car.AdminManageCarActivity
 import com.utem.drivego.ui.car.MainActivity
+import com.utem.drivego.viewmodel.CarViewModel
 import com.utem.drivego.viewmodel.UserViewModel
 
 /**
  * Module 1 (Member 1): ProfileActivity
  * Allows editing user profile & driving license in Room DB, toggling Dark Mode and
- * Display Currency in SharedPreferences, and accessing Admin Fleet CRUD.
+ * Display Currency in SharedPreferences, and inspecting/refreshing Live Frankfurter API rates.
  */
 class ProfileActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityProfileBinding
     private lateinit var sessionManager: SessionManager
     private val userViewModel: UserViewModel by viewModels()
+    private val carViewModel: CarViewModel by viewModels()
 
     private val currencies = listOf("MYR", "USD", "SGD")
 
@@ -40,7 +41,7 @@ class ProfileActivity : AppCompatActivity() {
         val userId = sessionManager.getUserId()
 
         binding.tvProfileHeaderName.text = sessionManager.getUserName()
-        binding.tvProfileRole.text = "Account Role: ${sessionManager.getUserRole()} • ${sessionManager.getUserEmail()}"
+        binding.tvProfileRole.text = sessionManager.getUserEmail()
 
         userViewModel.getUserLive(userId).observe(this) { user ->
             if (user != null) {
@@ -75,25 +76,46 @@ class ProfileActivity : AppCompatActivity() {
             sessionManager.setDarkMode(isChecked)
         }
 
-        // SharedPreferences: Currency Selector
-        val currencyAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, currencies)
-        binding.spinnerCurrency.adapter = currencyAdapter
-        val currentIdx = currencies.indexOf(sessionManager.getPreferredCurrency()).coerceAtLeast(0)
-        binding.spinnerCurrency.setSelection(currentIdx, false)
-        binding.spinnerCurrency.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                val chosen = currencies[position]
-                if (chosen != sessionManager.getPreferredCurrency()) {
-                    sessionManager.setPreferredCurrency(chosen)
-                    Toast.makeText(this@ProfileActivity, "Currency switched to $chosen", Toast.LENGTH_SHORT).show()
-                }
-            }
+        // Role-aware Display Currency Selector (Customers switch freely; Admin stays in MYR)
+        if (sessionManager.isAdmin()) {
+            binding.tvCurrencyLabel.visibility = View.GONE
+            binding.spinnerCurrency.visibility = View.GONE
+            binding.tvAdminCurrencyNote.visibility = View.VISIBLE
+        } else {
+            binding.tvCurrencyLabel.visibility = View.VISIBLE
+            binding.spinnerCurrency.visibility = View.VISIBLE
+            binding.tvAdminCurrencyNote.visibility = View.GONE
 
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            val currencyAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, currencies)
+            binding.spinnerCurrency.adapter = currencyAdapter
+            val currentIdx = currencies.indexOf(sessionManager.getPreferredCurrency()).coerceAtLeast(0)
+            binding.spinnerCurrency.setSelection(currentIdx, false)
+            binding.spinnerCurrency.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    val chosen = currencies[position]
+                    if (chosen != sessionManager.getPreferredCurrency()) {
+                        sessionManager.setPreferredCurrency(chosen)
+                        Toast.makeText(this@ProfileActivity, "Currency switched to $chosen", Toast.LENGTH_SHORT).show()
+                    }
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
         }
 
-        binding.btnAdminPanel.setOnClickListener {
-            startActivity(Intent(this, AdminManageCarActivity::class.java))
+        // Live Frankfurter API Exchange Rate Card + Manual Refresh button
+        updateRateCardUi()
+        carViewModel.currencySummary.observe(this) {
+            updateRateCardUi()
+        }
+        carViewModel.rateRefreshMessage.observe(this) { msg ->
+            msg ?: return@observe
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            carViewModel.clearRateRefreshMessage()
+        }
+        binding.btnRefreshRates.setOnClickListener {
+            binding.tvLiveRateSource.text = "Updating exchange rates..."
+            carViewModel.refreshCurrencyRates(isManual = true)
         }
 
         binding.btnLogout.setOnClickListener {
@@ -107,6 +129,15 @@ class ProfileActivity : AppCompatActivity() {
         }
 
         setupBottomNav()
+    }
+
+    private fun updateRateCardUi() {
+        binding.tvLiveRateValues.text = String.format(
+            "1 MYR = $%.2f USD  •  S$%.2f SGD",
+            sessionManager.getUsdRate(),
+            sessionManager.getSgdRate()
+        )
+        binding.tvLiveRateSource.text = "Updated: ${sessionManager.getRateDate()}"
     }
 
     private fun setupBottomNav() {

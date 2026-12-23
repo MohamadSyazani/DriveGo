@@ -26,6 +26,7 @@ class SessionManager(context: Context) {
         private const val KEY_CURRENCY = "preferred_currency"
         private const val KEY_USD_RATE = "cached_usd_rate"
         private const val KEY_SGD_RATE = "cached_sgd_rate"
+        private const val KEY_RATE_DATE = "cached_rate_date"
         private const val KEY_CLAIMED_PROMO = "claimed_promo_code"
 
         const val ROLE_USER = "USER"
@@ -100,10 +101,18 @@ class SessionManager(context: Context) {
 
     fun getPreferredCurrency(): String = prefs.getString(KEY_CURRENCY, "MYR") ?: "MYR"
 
-    fun saveExchangeRates(usdRate: Double, sgdRate: Double) {
+    /** Admin always views accounting totals in company base currency (MYR). */
+    fun getEffectiveCurrency(): String = if (isAdmin()) "MYR" else getPreferredCurrency()
+
+    fun saveExchangeRates(usdRate: Double, sgdRate: Double, apiDate: String = "") {
         prefs.edit()
             .putFloat(KEY_USD_RATE, usdRate.toFloat())
             .putFloat(KEY_SGD_RATE, sgdRate.toFloat())
+            .apply {
+                if (apiDate.isNotEmpty()) {
+                    putString(KEY_RATE_DATE, apiDate)
+                }
+            }
             .apply()
     }
 
@@ -111,12 +120,18 @@ class SessionManager(context: Context) {
 
     fun getSgdRate(): Double = prefs.getFloat(KEY_SGD_RATE, 0.302f).toDouble()
 
+    fun getRateDate(): String = prefs.getString(KEY_RATE_DATE, "Cached") ?: "Cached"
+
     fun formatPrice(amountMyr: Double): String {
-        return when (getPreferredCurrency()) {
+        return when (getEffectiveCurrency()) {
             "USD" -> String.format("$%.2f", amountMyr * getUsdRate())
             "SGD" -> String.format("S$%.2f", amountMyr * getSgdRate())
             else -> String.format("RM %.2f", amountMyr)
         }
+    }
+
+    fun formatMyrReference(amountMyr: Double): String {
+        return String.format("RM %.2f", amountMyr)
     }
 
     fun setClaimedPromoCode(code: String) {

@@ -8,7 +8,10 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.switchMap
 import androidx.lifecycle.viewModelScope
 import com.utem.drivego.data.local.AppDatabase
+import com.utem.drivego.data.local.entity.BookingEntity
 import com.utem.drivego.data.local.entity.CarEntity
+import com.utem.drivego.data.local.entity.CarRatingSummary
+import com.utem.drivego.data.local.entity.ReviewEntity
 import com.utem.drivego.data.prefs.SessionManager
 import com.utem.drivego.data.remote.RetrofitClient
 import com.utem.drivego.data.repository.CarRentalRepository
@@ -45,11 +48,29 @@ class CarViewModel(application: Application) : AndroidViewModel(application) {
 
     val allCars: LiveData<List<CarEntity>> = repository.getAllCarsLive()
 
+    val allCarRatingSummaries: LiveData<List<CarRatingSummary>> =
+        repository.getAllCarRatingSummariesLive()
+
+    val allBookingsForStats: LiveData<List<BookingEntity>> = repository.getAllBookingsLive()
+
+    fun getCarRatingSummaryLive(carId: Long): LiveData<CarRatingSummary?> =
+        repository.getCarRatingSummaryLive(carId)
+
+    fun getReviewsByCarLive(carId: Long): LiveData<List<ReviewEntity>> =
+        repository.getReviewsByCarLive(carId)
+
     private val _weatherSummary = MutableLiveData("Loading Melaka pickup weather...")
     val weatherSummary: LiveData<String> = _weatherSummary
 
     private val _currencySummary = MutableLiveData("Loading live MYR rates...")
     val currencySummary: LiveData<String> = _currencySummary
+
+    private val _rateRefreshMessage = MutableLiveData<String?>()
+    val rateRefreshMessage: LiveData<String?> = _rateRefreshMessage
+
+    fun clearRateRefreshMessage() {
+        _rateRefreshMessage.value = null
+    }
 
     fun setCategory(category: String) {
         selectedCategory.value = category
@@ -96,24 +117,34 @@ class CarViewModel(application: Application) : AndroidViewModel(application) {
                 }
         }
 
+        refreshCurrencyRates(isManual = false)
+    }
+
+    fun refreshCurrencyRates(isManual: Boolean = true) {
         viewModelScope.launch {
             repository.fetchLiveExchangeRates()
                 .onSuccess { data ->
                     val usd = data.rates["USD"] ?: sessionManager.getUsdRate()
                     val sgd = data.rates["SGD"] ?: sessionManager.getSgdRate()
-                    sessionManager.saveExchangeRates(usd, sgd)
+                    sessionManager.saveExchangeRates(usd, sgd, data.date)
                     _currencySummary.value = String.format(
-                        "Live Rate: 1 MYR = %.2f USD | %.2f SGD",
+                        "1 MYR = $%.2f USD  •  S$%.2f SGD",
                         usd,
                         sgd
                     )
+                    if (isManual) {
+                        _rateRefreshMessage.value = "Live rates updated (${data.date})!"
+                    }
                 }
                 .onFailure {
                     _currencySummary.value = String.format(
-                        "Cached Rate: 1 MYR = %.2f USD | %.2f SGD",
+                        "1 MYR = $%.2f USD  •  S$%.2f SGD",
                         sessionManager.getUsdRate(),
                         sessionManager.getSgdRate()
                     )
+                    if (isManual) {
+                        _rateRefreshMessage.value = "Offline — using cached exchange rates."
+                    }
                 }
         }
     }

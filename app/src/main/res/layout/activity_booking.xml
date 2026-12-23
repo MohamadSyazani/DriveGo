@@ -184,10 +184,40 @@
                         android:layout_marginBottom="14dp"
                         android:background="@color/divider" />
 
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/chipGroupBookingCurrency"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipBookMyr"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="MYR" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipBookUsd"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="USD" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipBookSgd"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="SGD" />
+                    </com.google.android.material.chip.ChipGroup>
+
                     <TextView
                         android:id="@+id/tvPriceBreakdown"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
                         android:lineSpacingExtra="4dp"
                         android:textColor="@color/text_secondary"
                         android:textSize="14sp" />
@@ -201,6 +231,16 @@
                         android:textColor="@color/primary"
                         android:textSize="22sp"
                         android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvTotalMyrRef"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="≈ RM 110.00"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12.5sp"
+                        android:visibility="gone" />
 
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.utem.drivego.R
 import com.utem.drivego.data.local.entity.BookingEntity
+import com.utem.drivego.data.local.entity.BookingRatingPair
 import com.utem.drivego.data.local.entity.BookingWithUser
 import com.utem.drivego.data.prefs.SessionManager
 import com.utem.drivego.databinding.ItemBookingBinding
@@ -18,8 +19,10 @@ import java.util.Locale
 
 /**
  * Module 4 (Member 4): BookingAdapter for RecyclerView
- * Displays bookings with renter info (for Admin), two-step return verification,
- * and tap-to-inspect full booking & renter popup details.
+ * Supports:
+ * - Admin renter preview & tap-to-open detail popup
+ * - Two-step return verification (PENDING_RETURN -> Admin Confirm/Reject)
+ * - Verified 1x Customer Rating on COMPLETED bookings (Rate Vehicle ★ / Rated badge)
  */
 class BookingAdapter(
     private val sessionManager: SessionManager,
@@ -27,10 +30,17 @@ class BookingAdapter(
     private val onCustomerReturnClick: (BookingEntity) -> Unit,
     private val onAdminConfirmReturnClick: (BookingEntity) -> Unit,
     private val onAdminRejectReturnClick: (BookingEntity) -> Unit,
-    private val onCancelClick: (BookingEntity) -> Unit
+    private val onCancelClick: (BookingEntity) -> Unit,
+    private val onRateCarClick: (BookingEntity) -> Unit
 ) : ListAdapter<BookingWithUser, BookingAdapter.BookingViewHolder>(BookingDiffCallback()) {
 
     private val dateFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    private var ratedBookingsMap: Map<Long, Float> = emptyMap()
+
+    fun updateRatedBookings(pairs: List<BookingRatingPair>) {
+        ratedBookingsMap = pairs.associate { it.bookingId to it.rating }
+        notifyDataSetChanged()
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): BookingViewHolder {
         val binding = ItemBookingBinding.inflate(LayoutInflater.from(parent.context), parent, false)
@@ -70,11 +80,13 @@ class BookingAdapter(
 
             binding.root.setOnClickListener { onCardClick(item) }
 
-            // Reset visibility
+            // Reset default visibilities
             binding.tvPendingHint.visibility = View.GONE
             binding.layoutActions.visibility = View.GONE
             binding.btnReturnCar.visibility = View.VISIBLE
             binding.btnCancelBooking.visibility = View.VISIBLE
+            binding.btnRateCar.visibility = View.GONE
+            binding.tvRatedBadge.visibility = View.GONE
 
             when (booking.status) {
                 BookingEntity.STATUS_ACTIVE -> {
@@ -128,6 +140,22 @@ class BookingAdapter(
                     } else {
                         binding.btnReturnCar.text = "Return Car"
                         binding.btnReturnCar.setOnClickListener { onCustomerReturnClick(booking) }
+                    }
+                }
+
+                BookingEntity.STATUS_COMPLETED -> {
+                    binding.tvBookingStatus.text = "COMPLETED"
+                    binding.tvBookingStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_completed))
+                    binding.tvBookingStatus.background.setTint(ContextCompat.getColor(ctx, R.color.status_completed_bg))
+                    binding.layoutActions.visibility = View.GONE
+
+                    val existingRating = ratedBookingsMap[booking.bookingId]
+                    if (existingRating != null) {
+                        binding.tvRatedBadge.visibility = View.VISIBLE
+                        binding.tvRatedBadge.text = String.format("Rated: ★ %.1f", existingRating)
+                    } else if (!isAdmin) {
+                        binding.btnRateCar.visibility = View.VISIBLE
+                        binding.btnRateCar.setOnClickListener { onRateCarClick(booking) }
                     }
                 }
 

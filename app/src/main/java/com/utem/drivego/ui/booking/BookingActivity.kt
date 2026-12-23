@@ -130,6 +130,7 @@ class BookingActivity : AppCompatActivity() {
         }
 
         updateDateButtons()
+        setupBookingCurrencyToggle()
         recalculateTotal()
 
         if (sessionManager.isAdmin()) {
@@ -303,6 +304,38 @@ class BookingActivity : AppCompatActivity() {
 
         binding.tvPriceBreakdown.text = breakdown
         binding.tvTotalPrice.text = "Total: ${sessionManager.formatPrice(finalTotalMyr)}"
+        binding.tvSelectedRate.text = "${sessionManager.formatPrice(pricePerDayMyr)} / day • $carFuelType"
+
+        if (sessionManager.getEffectiveCurrency() != "MYR") {
+            binding.tvTotalMyrRef.visibility = View.VISIBLE
+            binding.tvTotalMyrRef.text = "≈ ${sessionManager.formatMyrReference(finalTotalMyr)}"
+        } else {
+            binding.tvTotalMyrRef.visibility = View.GONE
+        }
+    }
+
+    private fun setupBookingCurrencyToggle() {
+        if (sessionManager.isAdmin()) {
+            binding.chipGroupBookingCurrency.visibility = View.GONE
+            return
+        }
+        binding.chipGroupBookingCurrency.visibility = View.VISIBLE
+        when (sessionManager.getEffectiveCurrency()) {
+            "USD" -> binding.chipBookUsd.isChecked = true
+            "SGD" -> binding.chipBookSgd.isChecked = true
+            else -> binding.chipBookMyr.isChecked = true
+        }
+        binding.chipGroupBookingCurrency.setOnCheckedStateChangeListener { _, checkedIds ->
+            val selected = when (checkedIds.firstOrNull()) {
+                R.id.chipBookUsd -> "USD"
+                R.id.chipBookSgd -> "SGD"
+                else -> "MYR"
+            }
+            if (selected != sessionManager.getPreferredCurrency()) {
+                sessionManager.setPreferredCurrency(selected)
+                recalculateTotal()
+            }
+        }
     }
 
     companion object {

@@ -16,5 +16,6 @@ data class CarEntity(
     val fuelType: String,      // Petrol, Hybrid, EV
     val pricePerDay: Double,   // Price in MYR
     val isAvailable: Boolean = true,
-    val description: String
+    val description: String,
+    val imagePath: String = "" // Optional custom image path saved in app storage by Admin
 )

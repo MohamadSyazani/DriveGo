@@ -7,7 +7,9 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import com.utem.drivego.data.local.AppDatabase
 import com.utem.drivego.data.local.entity.BookingEntity
+import com.utem.drivego.data.local.entity.BookingRatingPair
 import com.utem.drivego.data.local.entity.BookingWithUser
+import com.utem.drivego.data.local.entity.ReviewEntity
 import com.utem.drivego.data.repository.CarRentalRepository
 import kotlinx.coroutines.launch
 
@@ -39,6 +41,41 @@ class BookingViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun hasUserUsedPromo(userId: Long, promoCode: String): Boolean =
         repository.hasUserUsedPromo(userId, promoCode)
+
+    fun getRatedBookingsLive(userId: Long, isAdmin: Boolean): LiveData<List<BookingRatingPair>> {
+        return if (isAdmin) {
+            repository.getAllBookingRatingsLive()
+        } else {
+            repository.getUserBookingRatingsLive(userId)
+        }
+    }
+
+    fun submitReview(
+        booking: BookingEntity,
+        userId: Long,
+        reviewerName: String,
+        rating: Float,
+        comment: String
+    ) {
+        viewModelScope.launch {
+            val cleanComment = comment.trim().ifEmpty { "Great car and smooth rental experience!" }
+            val result = repository.submitReview(
+                ReviewEntity(
+                    bookingId = booking.bookingId,
+                    carId = booking.carId,
+                    userId = userId,
+                    reviewerName = reviewerName,
+                    rating = rating,
+                    comment = cleanComment
+                )
+            )
+            result.onSuccess {
+                _actionMessage.value = "Thank you for rating ${booking.carTitle} (★ ${rating.toInt()})!"
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Unable to submit review."
+            }
+        }
+    }
 
     fun confirmBooking(booking: BookingEntity) {
         viewModelScope.launch {
