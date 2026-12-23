@@ -9,7 +9,9 @@ import com.utem.drivego.data.local.AppDatabase
 import com.utem.drivego.data.local.entity.BookingEntity
 import com.utem.drivego.data.local.entity.BookingRatingPair
 import com.utem.drivego.data.local.entity.BookingWithUser
+import com.utem.drivego.data.local.entity.PaymentEntity
 import com.utem.drivego.data.local.entity.ReviewEntity
+import com.utem.drivego.data.repository.CancelResult
 import com.utem.drivego.data.repository.CarRentalRepository
 import kotlinx.coroutines.launch
 
@@ -124,8 +126,31 @@ class BookingViewModel(application: Application) : AndroidViewModel(application)
 
     fun cancelBooking(booking: BookingEntity) {
         viewModelScope.launch {
-            repository.cancelBooking(booking)
-            _actionMessage.value = "Booking #${booking.bookingId} cancelled."
+            _actionMessage.value = when (repository.cancelBooking(booking.bookingId)) {
+                CancelResult.REFUNDED ->
+                    "Booking #${booking.bookingId} cancelled. Payment refunded."
+                CancelResult.CANCELLED -> "Booking #${booking.bookingId} cancelled."
+                CancelResult.NOT_ALLOWED -> "This booking can no longer be cancelled."
+            }
+        }
+    }
+
+    fun confirmPickup(booking: BookingEntity) {
+        viewModelScope.launch {
+            _actionMessage.value = if (repository.confirmPickup(booking.bookingId)) {
+                "Pickup confirmed. ${booking.carTitle} handed over to customer."
+            } else {
+                "This booking is not ready for pickup."
+            }
+        }
+    }
+
+    suspend fun getPayment(bookingId: Long): PaymentEntity? =
+        repository.getPaymentByBooking(bookingId)
+
+    fun releaseExpiredHolds() {
+        viewModelScope.launch {
+            repository.releaseExpiredHolds()
         }
     }
 

@@ -54,12 +54,22 @@ interface BookingDao {
 
     @Query(
         "SELECT COUNT(*) FROM bookings " +
-                "WHERE carId = :carId AND status IN ('ACTIVE', 'PENDING_RETURN', 'OVERDUE')"
+                "WHERE carId = :carId AND status IN " +
+                "('PENDING_PAYMENT', 'CONFIRMED', 'ACTIVE', 'PENDING_RETURN', 'OVERDUE')"
     )
     suspend fun countOpenBookingsForCar(carId: Long): Int
 
     @Query("SELECT COUNT(*) FROM bookings WHERE carId = :carId")
     suspend fun countBookingsForCar(carId: Long): Int
+
+    @Query("SELECT * FROM bookings WHERE bookingId = :bookingId LIMIT 1")
+    suspend fun getBookingById(bookingId: Long): BookingEntity?
+
+    @Query("SELECT * FROM bookings WHERE status = 'PENDING_PAYMENT' AND paymentDeadlineMillis <= :now")
+    suspend fun getExpiredHolds(now: Long): List<BookingEntity>
+
+    @Query("UPDATE bookings SET status = 'CONFIRMED' WHERE bookingId = :bookingId")
+    suspend fun confirmPaidBooking(bookingId: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBooking(booking: BookingEntity): Long
@@ -72,13 +82,14 @@ interface BookingDao {
 
     @Query(
         "SELECT DISTINCT promoCode FROM bookings " +
-                "WHERE userId = :userId AND promoCode != '' AND status != 'CANCELLED'"
+                "WHERE userId = :userId AND promoCode != '' AND status NOT IN ('CANCELLED', 'EXPIRED')"
     )
     fun getUsedPromoCodesByUserLive(userId: Long): LiveData<List<String>>
 
     @Query(
         "SELECT COUNT(*) FROM bookings " +
-                "WHERE userId = :userId AND UPPER(promoCode) = UPPER(:promoCode) AND status != 'CANCELLED'"
+                "WHERE userId = :userId AND UPPER(promoCode) = UPPER(:promoCode) " +
+                "AND status NOT IN ('CANCELLED', 'EXPIRED')"
     )
     suspend fun countUserPromoUsage(userId: Long, promoCode: String): Int
 }

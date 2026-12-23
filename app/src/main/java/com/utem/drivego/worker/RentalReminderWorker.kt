@@ -22,6 +22,7 @@ import com.utem.drivego.R
 import com.utem.drivego.data.local.AppDatabase
 import com.utem.drivego.data.local.entity.BookingEntity
 import com.utem.drivego.data.prefs.SessionManager
+import com.utem.drivego.data.repository.CarRentalRepository
 import com.utem.drivego.ui.booking.BookingHistoryActivity
 import java.util.concurrent.TimeUnit
 
@@ -40,6 +41,7 @@ class RentalReminderWorker(
     override suspend fun doWork(): Result {
         val database = AppDatabase.getInstance(applicationContext)
         val bookingDao = database.bookingDao()
+        CarRentalRepository(database).releaseExpiredHolds()
         val isManualCheck = inputData.getBoolean(KEY_MANUAL_CHECK, false)
 
         val session = SessionManager(applicationContext)
@@ -184,6 +186,14 @@ class RentalReminderWorker(
                 ExistingPeriodicWorkPolicy.KEEP,
                 request
             )
+        }
+
+        fun scheduleHoldExpiryCheck(context: Context) {
+            val request = OneTimeWorkRequestBuilder<RentalReminderWorker>()
+                .setInitialDelay(BookingEntity.PAYMENT_HOLD_MILLIS + 5000L, TimeUnit.MILLISECONDS)
+                .build()
+
+            WorkManager.getInstance(context.applicationContext).enqueue(request)
         }
 
         fun runImmediateCheck(context: Context, isManual: Boolean = true) {

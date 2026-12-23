@@ -31,10 +31,14 @@ class BookingAdapter(
     private val onAdminConfirmReturnClick: (BookingEntity) -> Unit,
     private val onAdminRejectReturnClick: (BookingEntity) -> Unit,
     private val onCancelClick: (BookingEntity) -> Unit,
-    private val onRateCarClick: (BookingEntity) -> Unit
+    private val onRateCarClick: (BookingEntity) -> Unit,
+    private val onPayClick: (BookingEntity) -> Unit,
+    private val onReceiptClick: (BookingEntity) -> Unit,
+    private val onConfirmPickupClick: (BookingEntity) -> Unit
 ) : ListAdapter<BookingWithUser, BookingAdapter.BookingViewHolder>(BookingDiffCallback()) {
 
     private val dateFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    private val timeFormat = SimpleDateFormat("hh:mm a", Locale.getDefault())
     private var ratedBookingsMap: Map<Long, Float> = emptyMap()
 
     fun updateRatedBookings(pairs: List<BookingRatingPair>) {
@@ -58,6 +62,7 @@ class BookingAdapter(
             val booking = item.booking
             val ctx = binding.root.context
             val isAdmin = sessionManager.isAdmin()
+            val isOwner = booking.userId == sessionManager.getUserId()
 
             binding.tvBookingCarTitle.text = "#${booking.bookingId} • ${booking.carTitle} (${booking.plateNo})"
 
@@ -89,21 +94,58 @@ class BookingAdapter(
             binding.tvRatedBadge.visibility = View.GONE
 
             when (booking.status) {
+                BookingEntity.STATUS_PENDING_PAYMENT -> {
+                    binding.tvBookingStatus.text = "PENDING PAYMENT"
+                    binding.tvBookingStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_pending))
+                    binding.tvBookingStatus.background.setTint(ContextCompat.getColor(ctx, R.color.status_pending_bg))
+                    binding.tvPendingHint.visibility = View.VISIBLE
+                    val deadline = timeFormat.format(Date(booking.paymentDeadlineMillis))
+                    binding.tvPendingHint.text = if (isOwner) {
+                        "Pay before $deadline or this booking will expire."
+                    } else {
+                        "Waiting for customer payment until $deadline."
+                    }
+                    binding.layoutActions.visibility = View.VISIBLE
+                    binding.btnReturnCar.visibility = if (isOwner) View.VISIBLE else View.GONE
+                    binding.btnReturnCar.text = "Pay Now"
+                    binding.btnReturnCar.setOnClickListener { onPayClick(booking) }
+                    binding.btnCancelBooking.text = "Cancel"
+                    binding.btnCancelBooking.setOnClickListener { onCancelClick(booking) }
+                }
+
+                BookingEntity.STATUS_CONFIRMED -> {
+                    binding.tvBookingStatus.text = "CONFIRMED"
+                    binding.tvBookingStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_available))
+                    binding.tvBookingStatus.background.setTint(ContextCompat.getColor(ctx, R.color.status_available_bg))
+                    binding.tvPendingHint.visibility = View.VISIBLE
+                    binding.layoutActions.visibility = View.VISIBLE
+                    if (isAdmin) {
+                        binding.tvPendingHint.text = "Paid. Check the customer's licence, then hand over the car."
+                        binding.btnReturnCar.text = "Confirm Pickup"
+                        binding.btnReturnCar.setOnClickListener { onConfirmPickupClick(booking) }
+                    } else {
+                        binding.tvPendingHint.text = "Paid. Show your receipt at the pickup counter."
+                        binding.btnReturnCar.text = "View Receipt"
+                        binding.btnReturnCar.setOnClickListener { onReceiptClick(booking) }
+                    }
+                    binding.btnCancelBooking.text = "Cancel & Refund"
+                    binding.btnCancelBooking.setOnClickListener { onCancelClick(booking) }
+                }
+
                 BookingEntity.STATUS_ACTIVE -> {
                     binding.tvBookingStatus.text = "ACTIVE"
                     binding.tvBookingStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_available))
                     binding.tvBookingStatus.background.setTint(ContextCompat.getColor(ctx, R.color.status_available_bg))
-                    binding.layoutActions.visibility = View.VISIBLE
+                    binding.btnCancelBooking.visibility = View.GONE
 
-                    if (isAdmin) {
-                        binding.btnReturnCar.text = "Confirm Return"
-                        binding.btnReturnCar.setOnClickListener { onAdminConfirmReturnClick(booking) }
-                    } else {
+                    if (isOwner) {
+                        binding.layoutActions.visibility = View.VISIBLE
                         binding.btnReturnCar.text = "Return Car"
                         binding.btnReturnCar.setOnClickListener { onCustomerReturnClick(booking) }
+                    } else {
+                        binding.tvPendingHint.visibility = View.VISIBLE
+                        binding.tvPendingHint.text = "Car is with the customer. Waiting for return request."
                     }
-                    binding.btnCancelBooking.text = "Cancel"
-                    binding.btnCancelBooking.setOnClickListener { onCancelClick(booking) }
                 }
 
                 BookingEntity.STATUS_PENDING_RETURN -> {

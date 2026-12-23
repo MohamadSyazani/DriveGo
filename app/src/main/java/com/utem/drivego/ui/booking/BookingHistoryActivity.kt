@@ -9,10 +9,12 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.utem.drivego.R
 import com.utem.drivego.data.local.entity.BookingEntity
 import com.utem.drivego.data.local.entity.BookingWithUser
+import com.utem.drivego.data.local.entity.PaymentEntity
 import com.utem.drivego.data.prefs.SessionManager
 import com.utem.drivego.databinding.ActivityBookingHistoryBinding
 import com.utem.drivego.databinding.DialogBookingDetailBinding
@@ -20,8 +22,11 @@ import com.utem.drivego.databinding.DialogRateCarBinding
 import com.utem.drivego.ui.applyStatusBarTopPadding
 import com.utem.drivego.ui.auth.ProfileActivity
 import com.utem.drivego.ui.car.MainActivity
+import com.utem.drivego.ui.payment.PaymentActivity
+import com.utem.drivego.ui.payment.ReceiptActivity
 import com.utem.drivego.viewmodel.BookingViewModel
 import com.utem.drivego.worker.RentalReminderWorker
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -67,7 +72,7 @@ class BookingHistoryActivity : AppCompatActivity() {
 
         bookingAdapter = BookingAdapter(
             sessionManager = sessionManager,
-            onCardClick = { item -> showBookingDetailDialog(item) },
+            onCardClick = { item -> openBookingDetail(item) },
             onCustomerReturnClick = { booking ->
                 AlertDialog.Builder(this)
                     .setTitle("Request Vehicle Return")
@@ -109,7 +114,14 @@ class BookingHistoryActivity : AppCompatActivity() {
             onCancelClick = { booking ->
                 AlertDialog.Builder(this)
                     .setTitle("Cancel Booking")
-                    .setMessage("Cancel booking #${booking.bookingId} for ${booking.carTitle}?")
+                    .setMessage(
+                        if (booking.status == BookingEntity.STATUS_CONFIRMED) {
+                            "Cancel booking #${booking.bookingId} for ${booking.carTitle}? " +
+                                    "The payment will be refunded in full."
+                        } else {
+                            "Cancel booking #${booking.bookingId} for ${booking.carTitle}?"
+                        }
+                    )
                     .setPositiveButton("Yes, Cancel") { _, _ ->
                         bookingViewModel.cancelBooking(booking)
                     }
@@ -118,7 +130,15 @@ class BookingHistoryActivity : AppCompatActivity() {
             },
             onRateCarClick = { booking ->
                 showRateCarDialog(booking)
-            }
+            },
+            onPayClick = { booking ->
+                startActivity(
+                    Intent(this, PaymentActivity::class.java)
+                        .putExtra(PaymentActivity.EXTRA_BOOKING_ID, booking.bookingId)
+                )
+            },
+            onReceiptClick = { booking -> openReceipt(booking.bookingId) },
+            onConfirmPickupClick = { booking -> showConfirmPickupDialog(booking) }
         )
 
         binding.rvBookings.layoutManager = LinearLayoutManager(this)
@@ -182,6 +202,40 @@ class BookingHistoryActivity : AppCompatActivity() {
         setupBottomNav()
     }
 
+    override fun onResume() {
+        super.onResume()
+        bookingViewModel.releaseExpiredHolds()
+    }
+
+    private fun openReceipt(bookingId: Long) {
+        startActivity(
+            Intent(this, ReceiptActivity::class.java)
+                .putExtra(ReceiptActivity.EXTRA_BOOKING_ID, bookingId)
+        )
+    }
+
+    private fun showConfirmPickupDialog(booking: BookingEntity) {
+        val customer = allLoadedBookings.firstOrNull { it.booking.bookingId == booking.bookingId } ?: return
+        AlertDialog.Builder(this)
+            .setTitle("Confirm Pickup")
+            .setMessage(
+                "Check the customer's driving licence before handing over the car.\n\n" +
+                        "Name: ${customer.customerName}\n" +
+                        "Licence: ${customer.customerLicense}\n" +
+                        "Car: ${booking.carTitle} (${booking.plateNo})"
+            )
+            .setPositiveButton("Confirm Pickup") { _, _ ->
+                bookingViewModel.confirmPickup(booking)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun isOngoing(status: String): Boolean =
+        status == BookingEntity.STATUS_PENDING_PAYMENT ||
+                status == BookingEntity.STATUS_CONFIRMED ||
+                isCurrentlyRenting(status)
+
     private fun isCurrentlyRenting(status: String): Boolean =
         status == BookingEntity.STATUS_ACTIVE ||
                 status == BookingEntity.STATUS_PENDING_RETURN ||
@@ -190,15 +244,16 @@ class BookingHistoryActivity : AppCompatActivity() {
     private fun updateTabCountsAndAdminSummary() {
         val total = allLoadedBookings.size
         val renting = allLoadedBookings.count { isCurrentlyRenting(it.booking.status) }
-        val history = allLoadedBookings.count { !isCurrentlyRenting(it.booking.status) }
+        val ongoing = allLoadedBookings.count { isOngoing(it.booking.status) }
+        val history = total - ongoing
 
         binding.chipFilterAll.text = "All ($total)"
-        binding.chipFilterActive.text = "Renting ($renting)"
+        binding.chipFilterActive.text = "Ongoing ($ongoing)"
         binding.chipFilterHistory.text = "History ($history)"
 
         if (sessionManager.isAdmin()) {
             val totalRevenueMyr = allLoadedBookings
-                .filter { it.booking.status != BookingEntity.STATUS_CANCELLED }
+                .filter { BookingEntity.countsAsRevenue(it.booking.status) }
                 .sumOf { it.booking.totalPriceMyr }
             val pendingReturns =
                 allLoadedBookings.count { it.booking.status == BookingEntity.STATUS_PENDING_RETURN }
@@ -210,8 +265,8 @@ class BookingHistoryActivity : AppCompatActivity() {
     private fun applyFilterAndSort() {
         val filtered = when (activeTab) {
             FilterTab.ALL -> allLoadedBookings
-            FilterTab.RENTING -> allLoadedBookings.filter { isCurrentlyRenting(it.booking.status) }
-            FilterTab.HISTORY -> allLoadedBookings.filter { !isCurrentlyRenting(it.booking.status) }
+            FilterTab.RENTING -> allLoadedBookings.filter { isOngoing(it.booking.status) }
+            FilterTab.HISTORY -> allLoadedBookings.filter { !isOngoing(it.booking.status) }
         }
 
         val sorted = if (sortNewestFirst) {
@@ -233,9 +288,9 @@ class BookingHistoryActivity : AppCompatActivity() {
             binding.tvEmptyBookings.visibility = View.VISIBLE
             binding.tvEmptyBookings.text = when (activeTab) {
                 FilterTab.RENTING -> if (sessionManager.isAdmin()) {
-                    "No cars are currently out on rent."
+                    "No ongoing bookings right now."
                 } else {
-                    "You are not renting any car right now."
+                    "You have no ongoing bookings right now."
                 }
                 FilterTab.HISTORY -> "No completed or cancelled rental history yet."
                 FilterTab.ALL -> "No bookings yet. Pick a car from Fleet!"
@@ -280,7 +335,14 @@ class BookingHistoryActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showBookingDetailDialog(item: BookingWithUser) {
+    private fun openBookingDetail(item: BookingWithUser) {
+        lifecycleScope.launch {
+            val payment = bookingViewModel.getPayment(item.booking.bookingId)
+            showBookingDetailDialog(item, payment)
+        }
+    }
+
+    private fun showBookingDetailDialog(item: BookingWithUser, payment: PaymentEntity?) {
         val booking = item.booking
         val dialogBinding = DialogBookingDetailBinding.inflate(layoutInflater)
 
@@ -290,11 +352,11 @@ class BookingHistoryActivity : AppCompatActivity() {
         val statusLabel = booking.status.replace("_", " ")
         dialogBinding.tvDetailStatus.text = statusLabel
         when (booking.status) {
-            BookingEntity.STATUS_ACTIVE -> {
+            BookingEntity.STATUS_ACTIVE, BookingEntity.STATUS_CONFIRMED -> {
                 dialogBinding.tvDetailStatus.setTextColor(ContextCompat.getColor(this, R.color.status_available))
                 dialogBinding.tvDetailStatus.background.setTint(ContextCompat.getColor(this, R.color.status_available_bg))
             }
-            BookingEntity.STATUS_PENDING_RETURN -> {
+            BookingEntity.STATUS_PENDING_RETURN, BookingEntity.STATUS_PENDING_PAYMENT -> {
                 dialogBinding.tvDetailStatus.setTextColor(ContextCompat.getColor(this, R.color.status_pending))
                 dialogBinding.tvDetailStatus.background.setTint(ContextCompat.getColor(this, R.color.status_pending_bg))
             }
@@ -331,17 +393,26 @@ class BookingHistoryActivity : AppCompatActivity() {
         val inspectionStatus = if (booking.inspectionPassed) "Passed (5/5 Checked)" else "Pending"
 
         dialogBinding.tvDetailPaymentInspection.text = buildString {
-            append("Total Paid: ${sessionManager.formatPrice(booking.totalPriceMyr)}\n")
+            append("Total: ${sessionManager.formatPrice(booking.totalPriceMyr)}\n")
+            if (payment != null) {
+                append("Payment: ${payment.status} via ${payment.method}\n")
+                append("Reference: ${payment.transactionRef}\n")
+            } else {
+                append("Payment: No payment record\n")
+            }
             append("Promo Code: $promoText\n")
             append("Inspection: $inspectionStatus\n")
             append("Notes: ${booking.inspectionNotes}")
         }
 
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Rental Details")
             .setView(dialogBinding.root)
             .setPositiveButton("Close", null)
-            .show()
+        if (payment != null && booking.userId == sessionManager.getUserId()) {
+            dialog.setNeutralButton("View Receipt") { _, _ -> openReceipt(booking.bookingId) }
+        }
+        dialog.show()
     }
 
     private fun setupBottomNav() {

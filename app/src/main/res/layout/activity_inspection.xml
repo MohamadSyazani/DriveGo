@@ -120,7 +120,7 @@
         android:layout_width="match_parent"
         android:layout_height="54dp"
         android:layout_margin="16dp"
-        android:text="Confirm &amp; Complete Booking"
+        android:text="Reserve &amp; Continue to Payment"
         android:textSize="16sp"
         app:cornerRadius="12dp" />
 

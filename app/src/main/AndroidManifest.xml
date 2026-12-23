@@ -50,6 +50,18 @@
             android:exported="false" />
 
         <activity
+            android:name=".ui.payment.PaymentActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.payment.PaymentGatewayActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.payment.ReceiptActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.booking.BookingHistoryActivity"
             android:exported="false" />
 

@@ -8,10 +8,12 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.utem.drivego.data.local.dao.BookingDao
 import com.utem.drivego.data.local.dao.CarDao
+import com.utem.drivego.data.local.dao.PaymentDao
 import com.utem.drivego.data.local.dao.ReviewDao
 import com.utem.drivego.data.local.dao.UserDao
 import com.utem.drivego.data.local.entity.BookingEntity
 import com.utem.drivego.data.local.entity.CarEntity
+import com.utem.drivego.data.local.entity.PaymentEntity
 import com.utem.drivego.data.local.entity.ReviewEntity
 import com.utem.drivego.data.local.entity.UserEntity
 import kotlinx.coroutines.CoroutineScope
@@ -19,8 +21,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Database(
-    entities = [UserEntity::class, CarEntity::class, BookingEntity::class, ReviewEntity::class],
-    version = 3,
+    entities = [
+        UserEntity::class,
+        CarEntity::class,
+        BookingEntity::class,
+        ReviewEntity::class,
+        PaymentEntity::class
+    ],
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,6 +37,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun carDao(): CarDao
     abstract fun bookingDao(): BookingDao
     abstract fun reviewDao(): ReviewDao
+    abstract fun paymentDao(): PaymentDao
 
     companion object {
         @Volatile
@@ -65,6 +74,28 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `bookings` ADD COLUMN `paymentDeadlineMillis` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `bookings` ADD COLUMN `pickupCode` TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `payments` (
+                        `paymentId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `bookingId` INTEGER NOT NULL,
+                        `method` TEXT NOT NULL,
+                        `transactionRef` TEXT NOT NULL,
+                        `amountMyr` REAL NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `paidAtMillis` INTEGER NOT NULL,
+                        FOREIGN KEY(`bookingId`) REFERENCES `bookings`(`bookingId`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_payments_bookingId` ON `payments` (`bookingId`)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -72,7 +103,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "drivego_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .addCallback(DatabaseSeedCallback(context.applicationContext))
                     .fallbackToDestructiveMigration(true)
                     .build()

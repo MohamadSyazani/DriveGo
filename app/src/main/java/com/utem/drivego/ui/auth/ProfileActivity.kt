@@ -12,9 +12,13 @@ import androidx.appcompat.app.AppCompatActivity
 import com.utem.drivego.R
 import com.utem.drivego.data.prefs.SessionManager
 import com.utem.drivego.databinding.ActivityProfileBinding
+import com.utem.drivego.ui.PHONE_ERROR_MESSAGE
 import com.utem.drivego.ui.applyStatusBarTopPadding
 import com.utem.drivego.ui.booking.BookingHistoryActivity
 import com.utem.drivego.ui.car.MainActivity
+import com.utem.drivego.ui.isValidPhoneDigits
+import com.utem.drivego.ui.toFullPhone
+import com.utem.drivego.ui.toPhoneDigits
 import com.utem.drivego.viewmodel.CarViewModel
 import com.utem.drivego.viewmodel.UserViewModel
 
@@ -48,7 +52,7 @@ class ProfileActivity : AppCompatActivity() {
             if (user != null) {
                 binding.tvProfileHeaderName.text = user.fullName
                 binding.etProfileName.setText(user.fullName)
-                binding.etProfilePhone.setText(user.phone)
+                binding.etProfilePhone.setText(toPhoneDigits(user.phone))
                 binding.etProfileLicense.setText(user.licenseNo)
             }
         }
@@ -61,7 +65,11 @@ class ProfileActivity : AppCompatActivity() {
                 Toast.makeText(this, "Fields cannot be empty.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            userViewModel.updateProfile(userId, name, phone, license)
+            if (!isValidPhoneDigits(phone)) {
+                Toast.makeText(this, PHONE_ERROR_MESSAGE, Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            userViewModel.updateProfile(userId, name, toFullPhone(phone), license)
             sessionManager.updateUserName(name)
         }
 

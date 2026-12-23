@@ -175,7 +175,7 @@ class MainActivity : AppCompatActivity() {
         // Admin Dashboard: Revenue & Pending Returns (Feature #3)
         carViewModel.allBookingsForStats.observe(this) { bookings ->
             cachedRevenueMyr = bookings
-                .filter { it.status != BookingEntity.STATUS_CANCELLED }
+                .filter { BookingEntity.countsAsRevenue(it.status) }
                 .sumOf { it.totalPriceMyr }
             cachedPendingReturns = bookings.count { it.status == BookingEntity.STATUS_PENDING_RETURN }
             updateAdminRevenueUi()
@@ -218,6 +218,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        carViewModel.releaseExpiredHolds()
         refreshSessionUi()
         carAdapter.notifyDataSetChanged()
         updateAdminRevenueUi()

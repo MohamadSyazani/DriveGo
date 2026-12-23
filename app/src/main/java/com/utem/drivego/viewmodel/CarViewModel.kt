@@ -113,6 +113,12 @@ class CarViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun releaseExpiredHolds() {
+        viewModelScope.launch {
+            repository.releaseExpiredHolds()
+        }
+    }
+
     fun refreshLiveApis() {
         viewModelScope.launch {
             repository.fetchMelakaWeather()

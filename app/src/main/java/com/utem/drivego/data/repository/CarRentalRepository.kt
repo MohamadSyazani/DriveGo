@@ -8,11 +8,16 @@ import com.utem.drivego.data.local.entity.BookingRatingPair
 import com.utem.drivego.data.local.entity.BookingWithUser
 import com.utem.drivego.data.local.entity.CarEntity
 import com.utem.drivego.data.local.entity.CarRatingSummary
+import com.utem.drivego.data.local.entity.PaymentEntity
 import com.utem.drivego.data.local.entity.ReviewEntity
 import com.utem.drivego.data.local.entity.UserEntity
 import com.utem.drivego.data.remote.CurrentWeather
 import com.utem.drivego.data.remote.ExchangeRateResponse
 import com.utem.drivego.data.remote.RetrofitClient
+import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class CarRentalRepository(private val database: AppDatabase) {
 
@@ -20,6 +25,8 @@ class CarRentalRepository(private val database: AppDatabase) {
     private val carDao = database.carDao()
     private val bookingDao = database.bookingDao()
     private val reviewDao = database.reviewDao()
+    private val paymentDao = database.paymentDao()
+    private val secureRandom = SecureRandom()
 
     // --- User Operations ---
     suspend fun login(email: String, password: String): UserEntity? =
@@ -89,11 +96,17 @@ class CarRentalRepository(private val database: AppDatabase) {
         bookingDao.getBookingByIdLive(bookingId)
 
     suspend fun createBooking(booking: BookingEntity): Long? = database.withTransaction {
+        releaseExpiredHolds()
         val car = carDao.getCarById(booking.carId)
         val isFree = car != null && car.isAvailable &&
                 bookingDao.countOpenBookingsForCar(booking.carId) == 0
         if (isFree) {
-            val bookingId = bookingDao.insertBooking(booking)
+            val bookingId = bookingDao.insertBooking(
+                booking.copy(
+                    status = BookingEntity.STATUS_PENDING_PAYMENT,
+                    paymentDeadlineMillis = System.currentTimeMillis() + BookingEntity.PAYMENT_HOLD_MILLIS
+                )
+            )
             carDao.updateCarAvailability(booking.carId, false)
             bookingId
         } else {
@@ -114,9 +127,88 @@ class CarRentalRepository(private val database: AppDatabase) {
         carDao.updateCarAvailability(booking.carId, true)
     }
 
-    suspend fun cancelBooking(booking: BookingEntity) {
-        bookingDao.updateBookingStatus(booking.bookingId, BookingEntity.STATUS_CANCELLED)
-        carDao.updateCarAvailability(booking.carId, true)
+    suspend fun cancelBooking(bookingId: Long): CancelResult = database.withTransaction {
+        val booking = bookingDao.getBookingById(bookingId)
+        val canCancel = booking != null &&
+                (booking.status == BookingEntity.STATUS_PENDING_PAYMENT ||
+                        booking.status == BookingEntity.STATUS_CONFIRMED)
+        if (booking == null || !canCancel) {
+            CancelResult.NOT_ALLOWED
+        } else {
+            val refundedRows = paymentDao.refundPayment(bookingId)
+            closeBookingAndReleaseCar(booking, BookingEntity.STATUS_CANCELLED)
+            if (refundedRows > 0) CancelResult.REFUNDED else CancelResult.CANCELLED
+        }
+    }
+
+    fun getPaymentByBookingLive(bookingId: Long): LiveData<PaymentEntity?> =
+        paymentDao.getPaymentByBookingLive(bookingId)
+
+    suspend fun getPaymentByBooking(bookingId: Long): PaymentEntity? =
+        paymentDao.getPaymentByBooking(bookingId)
+
+    suspend fun completePayment(bookingId: Long, userId: Long, method: String): PaymentResult =
+        database.withTransaction {
+            val booking = bookingDao.getBookingById(bookingId)
+            when {
+                booking == null || booking.userId != userId -> PaymentResult.NOT_ALLOWED
+                paymentDao.getPaymentByBooking(bookingId) != null -> PaymentResult.ALREADY_PAID
+                booking.status == BookingEntity.STATUS_EXPIRED -> PaymentResult.EXPIRED
+                booking.status != BookingEntity.STATUS_PENDING_PAYMENT -> PaymentResult.NOT_ALLOWED
+                booking.paymentDeadlineMillis <= System.currentTimeMillis() -> {
+                    closeBookingAndReleaseCar(booking, BookingEntity.STATUS_EXPIRED)
+                    PaymentResult.EXPIRED
+                }
+                else -> {
+                    paymentDao.insertPayment(
+                        PaymentEntity(
+                            bookingId = bookingId,
+                            method = method,
+                            transactionRef = newTransactionRef(),
+                            amountMyr = booking.totalPriceMyr
+                        )
+                    )
+                    bookingDao.confirmPaidBooking(bookingId)
+                    PaymentResult.SUCCESS
+                }
+            }
+        }
+
+    suspend fun confirmPickup(bookingId: Long): Boolean =
+        database.withTransaction {
+            val booking = bookingDao.getBookingById(bookingId)
+            val isValid = booking?.status == BookingEntity.STATUS_CONFIRMED
+            if (isValid) {
+                bookingDao.updateBookingStatus(bookingId, BookingEntity.STATUS_ACTIVE)
+            }
+            isValid
+        }
+
+    suspend fun releaseExpiredHolds() {
+        database.withTransaction {
+            bookingDao.getExpiredHolds(System.currentTimeMillis()).forEach { booking ->
+                closeBookingAndReleaseCar(booking, BookingEntity.STATUS_EXPIRED)
+            }
+        }
+    }
+
+    private suspend fun closeBookingAndReleaseCar(booking: BookingEntity, newStatus: String) {
+        bookingDao.updateBookingStatus(booking.bookingId, newStatus)
+        if (bookingDao.countOpenBookingsForCar(booking.carId) == 0) {
+            carDao.updateCarAvailability(booking.carId, true)
+        }
+    }
+
+    private fun newTransactionRef(): String {
+        val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+        return "TXN-$date-${randomCode(6)}"
+    }
+
+    private fun randomCode(length: Int): String {
+        val characters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        return (1..length)
+            .map { characters[secureRandom.nextInt(characters.length)] }
+            .joinToString("")
     }
 
     fun getUsedPromoCodesLive(userId: Long): LiveData<List<String>> =

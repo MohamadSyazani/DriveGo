@@ -10,6 +10,7 @@ import com.utem.drivego.data.prefs.SessionManager
 import com.utem.drivego.databinding.ActivityInspectionBinding
 import com.utem.drivego.ui.applyNavBarBottomMargin
 import com.utem.drivego.ui.applyStatusBarTopPadding
+import com.utem.drivego.ui.payment.PaymentActivity
 import com.utem.drivego.viewmodel.BookingViewModel
 import com.utem.drivego.worker.RentalReminderWorker
 
@@ -82,7 +83,6 @@ class InspectionActivity : AppCompatActivity() {
                 pickupLocation = location,
                 promoCode = promoCode,
                 totalPriceMyr = totalPriceMyr,
-                status = BookingEntity.STATUS_ACTIVE,
                 inspectionPassed = true,
                 inspectionNotes = notes
             )
@@ -105,16 +105,18 @@ class InspectionActivity : AppCompatActivity() {
         bookingViewModel.bookingCreatedId.observe(this) { bookingId ->
             bookingId ?: return@observe
             sessionManager.clearClaimedPromoCode()
-            // Trigger background WorkManager check right after booking creation
-            RentalReminderWorker.runImmediateCheck(this, isManual = false)
+            RentalReminderWorker.scheduleHoldExpiryCheck(this)
 
-            Toast.makeText(this, "Booking #$bookingId confirmed! Enjoy your drive.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Booking #$bookingId reserved. Please pay within 10 minutes.", Toast.LENGTH_LONG).show()
             bookingViewModel.clearBookingCreated()
 
-            val intent = Intent(this, BookingHistoryActivity::class.java).apply {
+            val historyIntent = Intent(this, BookingHistoryActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
-            startActivity(intent)
+            val paymentIntent = Intent(this, PaymentActivity::class.java).apply {
+                putExtra(PaymentActivity.EXTRA_BOOKING_ID, bookingId)
+            }
+            startActivities(arrayOf(historyIntent, paymentIntent))
             finish()
         }
     }

@@ -8,9 +8,12 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import com.utem.drivego.data.prefs.SessionManager
 import com.utem.drivego.databinding.ActivityRegisterBinding
+import com.utem.drivego.ui.PHONE_ERROR_MESSAGE
 import com.utem.drivego.ui.applyStatusBarTopPadding
 import com.utem.drivego.ui.car.CarDetailActivity
 import com.utem.drivego.ui.car.MainActivity
+import com.utem.drivego.ui.isValidPhoneDigits
+import com.utem.drivego.ui.toFullPhone
 import com.utem.drivego.viewmodel.UserViewModel
 
 /**
@@ -47,11 +50,14 @@ class RegisterActivity : AppCompatActivity() {
                 !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> {
                     Toast.makeText(this, "Please enter a valid email address.", Toast.LENGTH_SHORT).show()
                 }
+                !isValidPhoneDigits(phone) -> {
+                    Toast.makeText(this, PHONE_ERROR_MESSAGE, Toast.LENGTH_LONG).show()
+                }
                 password.length < 6 -> {
                     Toast.makeText(this, "Password must be at least 6 characters.", Toast.LENGTH_SHORT).show()
                 }
                 else -> {
-                    userViewModel.register(fullName, email, password, phone, license)
+                    userViewModel.register(fullName, email, password, toFullPhone(phone), license)
                 }
             }
         }
