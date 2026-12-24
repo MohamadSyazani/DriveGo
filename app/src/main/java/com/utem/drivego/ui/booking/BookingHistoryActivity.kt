@@ -21,6 +21,7 @@ import com.utem.drivego.databinding.DialogBookingDetailBinding
 import com.utem.drivego.databinding.DialogRateCarBinding
 import com.utem.drivego.ui.applyStatusBarTopPadding
 import com.utem.drivego.ui.auth.ProfileActivity
+import com.utem.drivego.ui.car.AdminReportActivity
 import com.utem.drivego.ui.car.MainActivity
 import com.utem.drivego.ui.payment.PaymentActivity
 import com.utem.drivego.ui.payment.ReceiptActivity
@@ -68,7 +69,7 @@ class BookingHistoryActivity : AppCompatActivity() {
         } else {
             "My Bookings"
         }
-        binding.tvAdminSummaryStrip.visibility = if (isAdmin) View.VISIBLE else View.GONE
+        binding.layoutAdminSummaryCards.visibility = if (isAdmin) View.VISIBLE else View.GONE
 
         bookingAdapter = BookingAdapter(
             sessionManager = sessionManager,
@@ -252,13 +253,10 @@ class BookingHistoryActivity : AppCompatActivity() {
         binding.chipFilterHistory.text = "History ($history)"
 
         if (sessionManager.isAdmin()) {
-            val totalRevenueMyr = allLoadedBookings
-                .filter { BookingEntity.countsAsRevenue(it.booking.status) }
-                .sumOf { it.booking.totalPriceMyr }
             val pendingReturns =
                 allLoadedBookings.count { it.booking.status == BookingEntity.STATUS_PENDING_RETURN }
-            binding.tvAdminSummaryStrip.text =
-                "Revenue: ${sessionManager.formatPrice(totalRevenueMyr)} • Renting: $renting • Pending Return: $pendingReturns"
+            binding.tvAdminRentingCount.text = renting.toString()
+            binding.tvAdminPendingReturnCount.text = pendingReturns.toString()
         }
     }
 
@@ -424,6 +422,7 @@ class BookingHistoryActivity : AppCompatActivity() {
             finish()
         }
 
+        binding.bottomNav.menu.findItem(R.id.nav_report)?.isVisible = sessionManager.isAdmin()
         binding.bottomNav.selectedItemId = R.id.nav_bookings
         binding.bottomNav.setOnItemSelectedListener { item ->
             when (item.itemId) {
@@ -433,6 +432,15 @@ class BookingHistoryActivity : AppCompatActivity() {
                     true
                 }
                 R.id.nav_bookings -> true
+                R.id.nav_report -> {
+                    if (sessionManager.isAdmin()) {
+                        startActivity(Intent(this, AdminReportActivity::class.java))
+                        finish()
+                        true
+                    } else {
+                        false
+                    }
+                }
                 R.id.nav_profile -> {
                     startActivity(Intent(this, ProfileActivity::class.java))
                     finish()

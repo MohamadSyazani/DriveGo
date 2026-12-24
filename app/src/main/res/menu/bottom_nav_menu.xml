@@ -9,6 +9,11 @@
         android:icon="@drawable/ic_calendar"
         android:title="@string/nav_bookings" />
     <item
+        android:id="@+id/nav_report"
+        android:icon="@drawable/ic_report"
+        android:title="@string/nav_report"
+        android:visible="false" />
+    <item
         android:id="@+id/nav_profile"
         android:icon="@drawable/ic_person"
         android:title="@string/nav_profile" />

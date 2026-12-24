@@ -17,7 +17,6 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.utem.drivego.R
-import com.utem.drivego.data.local.entity.BookingEntity
 import com.utem.drivego.data.prefs.SessionManager
 import com.utem.drivego.databinding.ActivityMainBinding
 import com.utem.drivego.ui.applyStatusBarTopPadding
@@ -44,9 +43,6 @@ class MainActivity : AppCompatActivity() {
     private var usedPromoLiveData: LiveData<List<String>>? = null
     private var observedUserId: Long = -1L
     private var usedPromoCodes: Set<String> = emptySet()
-
-    private var cachedRevenueMyr: Double = 0.0
-    private var cachedPendingReturns: Int = 0
 
     private val usedPromoObserver = Observer<List<String>> { codes ->
         usedPromoCodes = codes.map { it.uppercase() }.toSet()
@@ -84,15 +80,6 @@ class MainActivity : AppCompatActivity() {
 
         binding.fabManageCars.setOnClickListener {
             startActivity(Intent(this, AdminManageCarActivity::class.java))
-        }
-
-        // Tapping Admin Pending Returns card jumps straight to Bookings -> Renting tab
-        binding.cardDashPending.setOnClickListener {
-            val intent = Intent(this, BookingHistoryActivity::class.java).apply {
-                putExtra(BookingHistoryActivity.EXTRA_INITIAL_TAB, BookingHistoryActivity.TAB_RENTING)
-            }
-            startActivity(intent)
-            finish()
         }
 
         // Promotions Carousel (Guest & Customer)
@@ -152,39 +139,14 @@ class MainActivity : AppCompatActivity() {
             binding.tvEmptyCars.visibility = if (cars.isEmpty()) View.VISIBLE else View.GONE
         }
 
-        // Observe live car ratings (Feature #5) & overall Admin Fleet Rating (Feature #3)
+        // Observe live car ratings
         carViewModel.allCarRatingSummaries.observe(this) { summaries ->
             carAdapter.updateRatings(summaries)
-            val totalReviews = summaries.sumOf { it.reviewCount }
-            if (totalReviews > 0) {
-                val weightedSum = summaries.sumOf { it.avgRating * it.reviewCount }
-                val overallAvg = weightedSum / totalReviews
-                binding.tvDashRating.text = String.format("★ %.1f (%d)", overallAvg, totalReviews)
-            } else {
-                binding.tvDashRating.text = "★ No reviews yet"
-            }
-        }
-
-        // Admin Dashboard: Fleet Availability (Feature #3)
-        carViewModel.allCars.observe(this) { cars ->
-            val available = cars.count { it.isAvailable }
-            val rented = cars.size - available
-            binding.tvDashFleet.text = "$available Available • $rented Rented"
-        }
-
-        // Admin Dashboard: Revenue & Pending Returns (Feature #3)
-        carViewModel.allBookingsForStats.observe(this) { bookings ->
-            cachedRevenueMyr = bookings
-                .filter { BookingEntity.countsAsRevenue(it.status) }
-                .sumOf { it.totalPriceMyr }
-            cachedPendingReturns = bookings.count { it.status == BookingEntity.STATUS_PENDING_RETURN }
-            updateAdminRevenueUi()
         }
 
         // Silently refresh live currency exchange rates via Retrofit API
         carViewModel.currencySummary.observe(this) {
             carAdapter.notifyDataSetChanged()
-            updateAdminRevenueUi()
         }
         carViewModel.weatherSummary.observe(this) { summary ->
             binding.tvWeather.text = summary
@@ -221,26 +183,17 @@ class MainActivity : AppCompatActivity() {
         carViewModel.releaseExpiredHolds()
         refreshSessionUi()
         carAdapter.notifyDataSetChanged()
-        updateAdminRevenueUi()
-    }
-
-    private fun updateAdminRevenueUi() {
-        binding.tvDashRevenue.text = sessionManager.formatPrice(cachedRevenueMyr)
-        binding.tvDashPending.text = if (cachedPendingReturns == 1) {
-            "1 awaiting approval"
-        } else {
-            "$cachedPendingReturns awaiting approval"
-        }
     }
 
     private fun refreshSessionUi() {
+        val isAdmin = sessionManager.isLoggedIn() && sessionManager.isAdmin()
+        binding.bottomNav.menu.findItem(R.id.nav_report)?.isVisible = isAdmin
+
         if (sessionManager.isLoggedIn()) {
             binding.tvGreeting.text = "Hello, ${sessionManager.getUserName()}!"
             binding.btnHeaderSignIn.visibility = View.GONE
-            val isAdmin = sessionManager.isAdmin()
             binding.fabManageCars.visibility = if (isAdmin) View.VISIBLE else View.GONE
             binding.layoutPromotionsSection.visibility = if (isAdmin) View.GONE else View.VISIBLE
-            binding.layoutAdminDashboard.visibility = if (isAdmin) View.VISIBLE else View.GONE
 
             if (!isAdmin) {
                 attachUsedPromoObserver(sessionManager.getUserId())
@@ -252,7 +205,6 @@ class MainActivity : AppCompatActivity() {
             binding.btnHeaderSignIn.visibility = View.VISIBLE
             binding.fabManageCars.visibility = View.GONE
             binding.layoutPromotionsSection.visibility = View.VISIBLE
-            binding.layoutAdminDashboard.visibility = View.GONE
             detachUsedPromoObserver()
         }
 
@@ -316,6 +268,15 @@ class MainActivity : AppCompatActivity() {
                         startActivity(Intent(this, BookingHistoryActivity::class.java))
                         finish()
                         true
+                    }
+                }
+                R.id.nav_report -> {
+                    if (sessionManager.isLoggedIn() && sessionManager.isAdmin()) {
+                        startActivity(Intent(this, AdminReportActivity::class.java))
+                        finish()
+                        true
+                    } else {
+                        false
                     }
                 }
                 R.id.nav_profile -> {

@@ -15,6 +15,7 @@ import com.utem.drivego.databinding.ActivityProfileBinding
 import com.utem.drivego.ui.PHONE_ERROR_MESSAGE
 import com.utem.drivego.ui.applyStatusBarTopPadding
 import com.utem.drivego.ui.booking.BookingHistoryActivity
+import com.utem.drivego.ui.car.AdminReportActivity
 import com.utem.drivego.ui.car.MainActivity
 import com.utem.drivego.ui.isValidPhoneDigits
 import com.utem.drivego.ui.toFullPhone
@@ -158,6 +159,7 @@ class ProfileActivity : AppCompatActivity() {
             finish()
         }
 
+        binding.bottomNav.menu.findItem(R.id.nav_report)?.isVisible = sessionManager.isAdmin()
         binding.bottomNav.selectedItemId = R.id.nav_profile
         binding.bottomNav.setOnItemSelectedListener { item ->
             when (item.itemId) {
@@ -170,6 +172,15 @@ class ProfileActivity : AppCompatActivity() {
                     startActivity(Intent(this, BookingHistoryActivity::class.java))
                     finish()
                     true
+                }
+                R.id.nav_report -> {
+                    if (sessionManager.isAdmin()) {
+                        startActivity(Intent(this, AdminReportActivity::class.java))
+                        finish()
+                        true
+                    } else {
+                        false
+                    }
                 }
                 R.id.nav_profile -> true
                 else -> false

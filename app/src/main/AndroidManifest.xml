@@ -73,6 +73,10 @@
             android:name=".ui.car.AdminManageCarActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".ui.car.AdminReportActivity"
+            android:exported="false" />
+
     </application>
 
 </manifest>
